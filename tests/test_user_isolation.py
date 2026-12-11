@@ -91,3 +91,65 @@ def test_legacy_database_migration(tmp_path, monkeypatch):
 
     assert len(loaded) == 1
     assert loaded[0].client_id == "anonymous"
+
+
+def test_repeated_feedback_does_not_accumulate(client):
+    """同一用户反复 dislike 同一房源，只按最新一条计分。"""
+    base = score_of(recommend_for(client, "user-A"), 1)
+    for _ in range(3):
+        client.post(
+            "/api/feedback",
+            json={"listing_id": 1, "action": "dislike", "client_id": "user-A"},
+        )
+    after = score_of(recommend_for(client, "user-A"), 1)
+    assert after == base - 30, "3 次 dislike 应只计一次 -30"
+
+
+def test_latest_intent_overrides_previous(client):
+    """先收藏后改不喜欢，最终按最新意图 -30 计分。"""
+    base = score_of(recommend_for(client, "user-A"), 1)
+    client.post("/api/feedback", json={"listing_id": 1, "action": "favorite", "client_id": "user-A"})
+    client.post("/api/feedback", json={"listing_id": 1, "action": "dislike", "client_id": "user-A"})
+    after = score_of(recommend_for(client, "user-A"), 1)
+    assert after == base - 30, "最新意图 dislike 应覆盖此前的 favorite"
+    stored = client.get("/api/feedback", params={"client_id": "user-A"}).json()
+    assert len(stored) == 1 and stored[0]["action"] == "dislike"
+
+
+def test_upsert_keeps_single_row(client):
+    """数据库层面同一用户+房源只保留一行。"""
+    for action in ["favorite", "skip", "dislike"]:
+        client.post(
+            "/api/feedback",
+            json={"listing_id": 2, "action": action, "client_id": "user-A"},
+        )
+    with sqlite3.connect(database.DB_PATH) as conn:
+        count = conn.execute(
+            "SELECT COUNT(*) FROM feedback WHERE client_id='user-A' AND listing_id=2"
+        ).fetchone()[0]
+    assert count == 1
+
+
+def test_legacy_duplicates_deduplicated(tmp_path, monkeypatch):
+    """旧库中存在重复反馈时，迁移后只保留最新一条。"""
+    db_path = tmp_path / "dup.db"
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            """
+            CREATE TABLE feedback (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                listing_id INTEGER NOT NULL,
+                action TEXT NOT NULL,
+                reason TEXT NOT NULL DEFAULT ''
+            )
+            """
+        )
+        conn.execute("INSERT INTO feedback (listing_id, action, reason) VALUES (1, 'favorite', '')")
+        conn.execute("INSERT INTO feedback (listing_id, action, reason) VALUES (1, 'dislike', '')")
+    monkeypatch.setattr(database, "DB_PATH", db_path)
+
+    with TestClient(app):
+        loaded = database.load_feedback("anonymous")
+
+    assert len(loaded) == 1
+    assert loaded[0].action == "dislike", "应保留 id 最大（最新）的一条"

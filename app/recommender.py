@@ -82,9 +82,13 @@ def _score_guests(listing: Listing, pref: UserPreference) -> float:
 
 
 def _feedback_adjustment(listing_id: int, feedback: list[Feedback] | None) -> float:
+    """只按该房源的最新一条反馈计分，避免重复反馈累加。"""
     if not feedback:
         return 0.0
-    return sum(FEEDBACK_ADJUST.get(f.action, 0) for f in feedback if f.listing_id == listing_id)
+    matched = [f for f in feedback if f.listing_id == listing_id]
+    if not matched:
+        return 0.0
+    return FEEDBACK_ADJUST.get(matched[-1].action, 0)
 
 
 def _build_reasons(

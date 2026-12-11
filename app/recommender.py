@@ -34,6 +34,7 @@ class Recommendation(BaseModel):
     score: float
     reasons: list[str]
     breakdown: ScoreBreakdown
+    degraded: bool = False  # 是否为目的地无匹配时的降级推荐
 
 
 def _city(location: str) -> str:
@@ -165,26 +166,45 @@ def recommend(
     limit: int = 10,
     feedback: list[Feedback] | None = None,
 ) -> list[Recommendation]:
-    """按得分降序返回推荐结果。"""
-    # 目的地是硬约束：指定后只考虑该城市的房源，避免高分异地房源混入
+    """按得分降序返回推荐结果。
+
+    目的地是硬约束：指定后只考虑该城市的房源。若该城市无房源，
+    则降级为全部房源的热门推荐（按评分降序），并标记 degraded 与提示。
+    """
+    degraded = False
     candidates = listings
+    effective_pref = pref
     if pref.destination:
-        candidates = [
+        matched_listings = [
             item for item in listings
             if _city(item.location) == pref.destination.strip()
         ]
+        if matched_listings:
+            candidates = matched_listings
+        else:
+            # 冷启动降级：忽略目的地，按评分推荐热门房源
+            degraded = True
+            candidates = sorted(listings, key=lambda item: item.rating, reverse=True)
+            effective_pref = pref.model_copy(update={"destination": ""})
 
     results: list[Recommendation] = []
     for listing in candidates:
-        breakdown = score_listing(listing, pref, feedback)
-        matched = _match_tags(listing, pref)
+        breakdown = score_listing(listing, effective_pref, feedback)
+        matched = _match_tags(listing, effective_pref)
+        reasons = _build_reasons(listing, effective_pref, matched, breakdown, feedback)
+        if degraded:
+            reasons.insert(0, f"未找到「{pref.destination}」的房源，为你推荐热门房源")
         results.append(
             Recommendation(
                 listing=listing,
                 score=breakdown.total,
-                reasons=_build_reasons(listing, pref, matched, breakdown, feedback),
+                reasons=reasons[:3],
                 breakdown=breakdown,
+                degraded=degraded,
             )
         )
+    if degraded:
+        # 已按评分降序，保持该顺序而非重新按得分排序
+        return results[:limit]
     results.sort(key=lambda item: item.score, reverse=True)
     return results[:limit]

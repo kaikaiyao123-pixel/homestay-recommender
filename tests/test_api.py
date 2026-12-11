@@ -93,6 +93,19 @@ def test_invalid_feedback_rejected(client):
     assert resp.status_code == 400
 
 
+def test_recommend_degraded_flag_via_api(client):
+    payload = {
+        "preference": {"destination": "北极", "tags": [], "budget_max": 100000},
+        "limit": 5,
+    }
+    resp = client.post("/api/recommend", json=payload)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data) == 5
+    assert all(item["degraded"] for item in data)
+    assert "北极" in data[0]["reasons"][0]
+
+
 def test_recommend_rejects_invalid_budget(client):
     payload = {
         "preference": {"budget_min": 800, "budget_max": 200},

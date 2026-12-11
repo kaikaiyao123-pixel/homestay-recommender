@@ -151,6 +151,26 @@ def test_feedback_reason_distinguishes_actions():
             f"{action} 的理由应含'{keyword}': {target.reasons}"
 
 
+def test_cold_start_degrades_to_popular():
+    """目的地无匹配时降级为热门房源，并给出提示。"""
+    pref = UserPreference(destination="北极", tags=[], budget_max=100000)
+    results = recommend(pref, load_listings(), limit=5)
+    assert len(results) == 5
+    assert all(item.degraded for item in results), "降级结果应标记 degraded"
+    assert "北极" in results[0].reasons[0], "理由中应说明降级原因"
+    # 降级后按评分降序
+    ratings = [item.listing.rating for item in results]
+    assert ratings == sorted(ratings, reverse=True)
+
+
+def test_no_degrade_when_destination_exists():
+    """目的地有匹配时不应触发降级。"""
+    pref = UserPreference(destination="大理", tags=[], budget_max=100000)
+    results = recommend(pref, load_listings(), limit=5)
+    assert results
+    assert all(not item.degraded for item in results)
+
+
 def test_breakdown_sums_to_total():
     pref = UserPreference(destination="大理", tags=["湖景"], budget_max=600)
     listing = load_listings()[0]

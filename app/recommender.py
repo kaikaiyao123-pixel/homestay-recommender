@@ -91,14 +91,36 @@ def _feedback_adjustment(listing_id: int, feedback: list[Feedback] | None) -> fl
     return FEEDBACK_ADJUST.get(matched[-1].action, 0)
 
 
+FEEDBACK_REASON = {
+    "favorite": "你收藏过这套房源",
+    "skip": "你曾跳过这套房源，已降低优先级",
+    "dislike": "你标记过不喜欢，已降低优先级",
+}
+
+
+def _latest_feedback_action(listing_id: int, feedback: list[Feedback] | None) -> str | None:
+    """取该房源最新一条反馈的动作类型。"""
+    if not feedback:
+        return None
+    matched = [f for f in feedback if f.listing_id == listing_id]
+    return matched[-1].action if matched else None
+
+
 def _build_reasons(
     listing: Listing,
     pref: UserPreference,
     matched: list[str],
     breakdown: ScoreBreakdown,
+    feedback: list[Feedback] | None = None,
 ) -> list[str]:
-    """根据得分明细生成人类可读的推荐理由（最多 3 条）。"""
+    """根据得分明细生成人类可读的推荐理由（最多 3 条）。
+
+    反馈相关理由优先占位，确保用户能看到降权/加权的原因。
+    """
     reasons: list[str] = []
+    action = _latest_feedback_action(listing.id, feedback)
+    if action in FEEDBACK_REASON:
+        reasons.append(FEEDBACK_REASON[action])
     if matched:
         reasons.append(f"符合你的{'、'.join(matched[:3])}偏好")
     if breakdown.destination >= W_DESTINATION and pref.destination:
@@ -109,8 +131,6 @@ def _build_reasons(
         reasons.append(f"高分 {listing.rating}")
     if breakdown.guests >= W_GUESTS and pref.guests > 2:
         reasons.append(f"可住 {pref.guests} 人")
-    if breakdown.feedback < 0:
-        reasons.append("你曾跳过类似房源，已降低优先级")
     return reasons[:3]
 
 
@@ -162,7 +182,7 @@ def recommend(
             Recommendation(
                 listing=listing,
                 score=breakdown.total,
-                reasons=_build_reasons(listing, pref, matched, breakdown),
+                reasons=_build_reasons(listing, pref, matched, breakdown, feedback),
                 breakdown=breakdown,
             )
         )

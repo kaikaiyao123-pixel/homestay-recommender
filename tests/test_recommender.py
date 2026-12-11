@@ -126,6 +126,31 @@ def test_score_distinguishable_after_clamp():
     assert len(set(scores)) > 1, "裁剪不应让所有房源得分相同"
 
 
+def test_feedback_reason_visible_for_high_score_listing():
+    """高分房源被 dislike 后，降权理由仍须出现在推荐理由中。"""
+    pref = UserPreference(destination="大理", tags=["湖景"], budget_max=100000)
+    results = recommend(
+        pref, load_listings(), limit=4,
+        feedback=[Feedback(listing_id=1, action="dislike")],
+    )
+    target = next(item for item in results if item.listing.id == 1)
+    assert any("不喜欢" in r for r in target.reasons), \
+        f"降权理由缺失: {target.reasons}"
+
+
+def test_feedback_reason_distinguishes_actions():
+    """skip 与 dislike 的理由文案应可区分。"""
+    pref = UserPreference(destination="大理", tags=["湖景"], budget_max=100000)
+    for action, keyword in [("skip", "跳过"), ("dislike", "不喜欢"), ("favorite", "收藏")]:
+        results = recommend(
+            pref, load_listings(), limit=4,
+            feedback=[Feedback(listing_id=1, action=action)],
+        )
+        target = next(item for item in results if item.listing.id == 1)
+        assert any(keyword in r for r in target.reasons), \
+            f"{action} 的理由应含'{keyword}': {target.reasons}"
+
+
 def test_breakdown_sums_to_total():
     pref = UserPreference(destination="大理", tags=["湖景"], budget_max=600)
     listing = load_listings()[0]

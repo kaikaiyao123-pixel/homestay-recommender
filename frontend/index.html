@@ -105,6 +105,15 @@ button.submit:disabled { opacity: .6; cursor: not-allowed; }
 <script>
 const selectedTags = new Set();
 
+function getClientId() {
+  let id = window.localStorage.getItem('homestay_client_id');
+  if (!id) {
+    id = 'client-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+    window.localStorage.setItem('homestay_client_id', id);
+  }
+  return id;
+}
+
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, function (c) {
     return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -184,7 +193,8 @@ function renderResults(items) {
           body: JSON.stringify({
             listing_id: Number(btn.dataset.id),
             action: btn.dataset.action,
-            reason: ''
+            reason: '',
+            client_id: getClientId()
           })
         });
         btn.textContent = '已记录';
@@ -222,7 +232,8 @@ document.getElementById('pref-form').addEventListener('submit', async function (
         guests: Number(document.getElementById('guests').value) || 2,
         tags: Array.from(selectedTags)
       },
-      limit: 12
+      limit: 12,
+      client_id: getClientId()
     };
     const resp = await fetch('/api/recommend', {
       method: 'POST',

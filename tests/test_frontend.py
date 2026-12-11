@@ -43,3 +43,19 @@ def test_required_api_endpoints():
     html = INDEX.read_text(encoding="utf-8")
     for endpoint in ["/api/tags", "/api/destinations", "/api/recommend", "/api/feedback", "/api/listings"]:
         assert endpoint in html, f"页面缺少对 {endpoint} 的调用"
+
+
+def test_client_id_generated_and_reused():
+    """前端必须生成并持久化用户标识，保证刷新后身份不变。"""
+    html = INDEX.read_text(encoding="utf-8")
+    assert "homestay_client_id" in html, "缺少持久化的用户标识键"
+    assert "getClientId" in html, "缺少 getClientId 生成函数"
+    assert "localStorage.getItem" in html and "localStorage.setItem" in html, \
+        "用户标识必须写入并从本地存储读取"
+
+
+def test_client_id_sent_in_requests():
+    """推荐与反馈请求都必须携带 client_id。"""
+    html = INDEX.read_text(encoding="utf-8")
+    assert html.count("client_id: getClientId()") == 2, \
+        "推荐与反馈两处请求都应携带 client_id"

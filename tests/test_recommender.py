@@ -68,9 +68,17 @@ def test_guest_scoring():
 def test_recommend_sorted_and_limited():
     pref = UserPreference(destination="大理", tags=["湖景", "文艺"], budget_max=600)
     results = recommend(pref, load_listings(), limit=5)
-    assert len(results) == 5
+    assert len(results) == 4  # 大理共 4 条房源
     scores = [item.score for item in results]
     assert scores == sorted(scores, reverse=True), "结果必须按得分降序"
+
+
+def test_destination_is_hard_constraint():
+    pref = UserPreference(destination="大理", tags=["湖景"], budget_max=100000)
+    results = recommend(pref, load_listings(), limit=40)
+    assert results
+    for item in results:
+        assert item.listing.location.startswith("大理"), "指定目的地后不得混入异地房源"
 
 
 def test_recommend_reasons_present():

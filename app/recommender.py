@@ -141,8 +141,16 @@ def recommend(
     feedback: list[Feedback] | None = None,
 ) -> list[Recommendation]:
     """按得分降序返回推荐结果。"""
+    # 目的地是硬约束：指定后只考虑该城市的房源，避免高分异地房源混入
+    candidates = listings
+    if pref.destination:
+        candidates = [
+            item for item in listings
+            if _city(item.location) == pref.destination.strip()
+        ]
+
     results: list[Recommendation] = []
-    for listing in listings:
+    for listing in candidates:
         breakdown = score_listing(listing, pref, feedback)
         matched = _match_tags(listing, pref)
         results.append(

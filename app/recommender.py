@@ -126,7 +126,8 @@ def score_listing(
     r = _score_rating(listing)
     g = _score_guests(listing, pref)
     f = _feedback_adjustment(listing.id, feedback)
-    total = d + t + p + r + g + f
+    # 总分裁剪到 0-100，保持"百分制"语义；breakdown 保留各维度原始分便于调试
+    total = max(0.0, min(100.0, d + t + p + r + g + f))
     return ScoreBreakdown(
         destination=d,
         tags=t,

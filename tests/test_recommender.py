@@ -99,6 +99,33 @@ def test_feedback_lowers_score():
     assert with_favorite > base
 
 
+def test_score_stays_within_0_to_100():
+    """反馈调整后得分必须保持在 0-100 百分制内。"""
+    pref = UserPreference(destination="大理", tags=["湖景"], budget_max=100000)
+    listing = load_listings()[0]
+    favorite = score_listing(listing, pref, [Feedback(listing_id=1, action="favorite")])
+    dislike = score_listing(listing, pref, [Feedback(listing_id=1, action="dislike")])
+    assert 0 <= favorite.total <= 100
+    assert 0 <= dislike.total <= 100
+
+
+def test_score_clamped_at_upper_bound():
+    """满分房源收藏后应为 100，不超过上限。"""
+    pref = UserPreference(destination="大理", tags=["湖景", "文艺", "独栋", "停车"], budget_max=100000)
+    listing = load_listings()[0]
+    result = score_listing(listing, pref, [Feedback(listing_id=1, action="favorite")])
+    assert result.total == 100
+
+
+def test_score_distinguishable_after_clamp():
+    """裁剪后不同基础分的房源仍可区分（未同时触顶）。"""
+    pref = UserPreference(destination="大理", tags=["湖景"], budget_max=100000)
+    results = recommend(pref, load_listings(), limit=4,
+                        feedback=[Feedback(listing_id=1, action="favorite")])
+    scores = [item.score for item in results]
+    assert len(set(scores)) > 1, "裁剪不应让所有房源得分相同"
+
+
 def test_breakdown_sums_to_total():
     pref = UserPreference(destination="大理", tags=["湖景"], budget_max=600)
     listing = load_listings()[0]

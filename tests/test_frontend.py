@@ -26,6 +26,13 @@ def test_no_external_resources():
     assert not urls, f"发现外部资源引用: {urls}"
 
 
+def test_favicon_is_inline():
+    """favicon 必须内联（data URI），避免浏览器请求 /favicon.ico 产生 404。"""
+    html = INDEX.read_text(encoding="utf-8")
+    assert re.search(r"<link\s+rel=[\"']icon[\"']\s+href=[\"']data:", html), \
+        "缺少内联 favicon，浏览器会请求 /favicon.ico 导致 404"
+
+
 def test_no_template_leftovers():
     html = INDEX.read_text(encoding="utf-8")
     for token in ["__CSS__", "__JS__", "@@", "TODO_PLACEHOLDER"]:

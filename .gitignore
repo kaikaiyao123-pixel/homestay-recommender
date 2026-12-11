@@ -24,3 +24,7 @@ dist/
 .vscode/
 .idea/
 .DS_Store
+
+# 浏览器验收临时产物
+.playwright-cli/
+result.yaml

@@ -1,0 +1,40 @@
+"""数据模型定义：房源、用户偏好、反馈。"""
+
+from pydantic import BaseModel, Field
+
+
+class Listing(BaseModel):
+    """民宿房源。"""
+
+    id: int
+    title: str
+    location: str
+    price_per_night: int = Field(gt=0, description="每晚价格（元）")
+    rating: float = Field(ge=0, le=5, description="评分 0-5")
+    tags: list[str] = Field(default_factory=list, description="结构化风格标签")
+    description: str = ""
+    max_guests: int = Field(ge=1, default=2)
+    bedrooms: int = Field(ge=1, default=1)
+    image_url: str = ""
+
+
+class UserPreference(BaseModel):
+    """用户找房偏好，作为推荐系统的输入。"""
+
+    destination: str = Field(default="", description="目的地，空串表示不限")
+    budget_min: int = Field(ge=0, default=0)
+    budget_max: int = Field(ge=0, default=100000)
+    guests: int = Field(ge=1, default=2)
+    tags: list[str] = Field(default_factory=list, description="用户偏好的风格标签")
+
+
+class Feedback(BaseModel):
+    """用户对推荐房源的行为反馈。"""
+
+    listing_id: int
+    action: str = Field(description="行为类型：favorite / skip / dislike")
+    reason: str = Field(default="", description="不喜欢的原因（可选）")
+
+    @staticmethod
+    def is_valid_action(action: str) -> bool:
+        return action in {"favorite", "skip", "dislike"}

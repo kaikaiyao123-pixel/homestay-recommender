@@ -1,0 +1,106 @@
+"""推荐引擎单元测试。"""
+
+from app.models import Feedback, Listing, UserPreference
+from app.recommender import (
+    W_DESTINATION,
+    W_GUESTS,
+    W_PRICE,
+    W_TAGS,
+    _match_tags,
+    _score_destination,
+    _score_guests,
+    _score_price,
+    recommend,
+    score_listing,
+)
+from app.seed import load_listings
+
+
+def mk_listing(listing_id: int, **kwargs) -> Listing:
+    base = dict(
+        id=listing_id,
+        title=f"房源{listing_id}",
+        location="大理·才村",
+        price_per_night=400,
+        rating=4.6,
+        tags=["海景"],
+        max_guests=2,
+        bedrooms=1,
+    )
+    base.update(kwargs)
+    return Listing(**base)
+
+
+def test_destination_match():
+    pref = UserPreference(destination="大理")
+    assert _score_destination(mk_listing(1, location="大理·喜洲"), pref) == W_DESTINATION
+    assert _score_destination(mk_listing(2, location="厦门·鼓浪屿"), pref) == 0.0
+
+
+def test_destination_unspecified_is_neutral():
+    pref = UserPreference(destination="")
+    assert _score_destination(mk_listing(1), pref) == W_DESTINATION / 2
+
+
+def test_tag_match_ratio():
+    pref = UserPreference(tags=["海景", "泳池"])
+    l1 = mk_listing(1, tags=["海景", "泳池"])
+    l2 = mk_listing(2, tags=["海景", "独栋"])
+    assert _match_tags(l1, pref) == ["海景", "泳池"]
+    assert _match_tags(l2, pref) == ["海景"]
+    assert score_listing(l1, pref).tags == W_TAGS
+    assert score_listing(l2, pref).tags == W_TAGS / 2
+
+
+def test_price_scoring():
+    pref = UserPreference(budget_min=300, budget_max=500)
+    assert _score_price(mk_listing(1, price_per_night=400), pref) == W_PRICE
+    assert _score_price(mk_listing(2, price_per_night=200), pref) == W_PRICE / 2
+    assert _score_price(mk_listing(3, price_per_night=600), pref) < W_PRICE
+
+
+def test_guest_scoring():
+    pref = UserPreference(guests=4)
+    assert _score_guests(mk_listing(1, max_guests=4), pref) == W_GUESTS
+    assert _score_guests(mk_listing(2, max_guests=2), pref) < W_GUESTS
+
+
+def test_recommend_sorted_and_limited():
+    pref = UserPreference(destination="大理", tags=["湖景", "文艺"], budget_max=600)
+    results = recommend(pref, load_listings(), limit=5)
+    assert len(results) == 5
+    scores = [item.score for item in results]
+    assert scores == sorted(scores, reverse=True), "结果必须按得分降序"
+
+
+def test_recommend_reasons_present():
+    pref = UserPreference(destination="大理", tags=["湖景"], budget_max=600)
+    results = recommend(pref, load_listings(), limit=1)
+    reasons = results[0].reasons
+    assert reasons, "高分推荐应包含理由"
+    assert any("偏好" in r or "预算" in r or "大理" in r for r in reasons)
+
+
+def test_feedback_lowers_score():
+    target = mk_listing(1, tags=["海景"])
+    pref = UserPreference(tags=["海景"])
+    base = score_listing(target, pref).total
+    with_dislike = score_listing(target, pref, [Feedback(listing_id=1, action="dislike")]).total
+    assert with_dislike < base
+    with_favorite = score_listing(target, pref, [Feedback(listing_id=1, action="favorite")]).total
+    assert with_favorite > base
+
+
+def test_breakdown_sums_to_total():
+    pref = UserPreference(destination="大理", tags=["湖景"], budget_max=600)
+    listing = load_listings()[0]
+    breakdown = score_listing(listing, pref)
+    parts = (
+        breakdown.destination
+        + breakdown.tags
+        + breakdown.price
+        + breakdown.rating
+        + breakdown.guests
+        + breakdown.feedback
+    )
+    assert abs(parts - breakdown.total) < 0.01

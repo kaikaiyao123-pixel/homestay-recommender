@@ -1,0 +1,157 @@
+"""推荐引擎：基于内容匹配与规则加权，输出可解释的推荐结果。"""
+
+from pydantic import BaseModel
+
+from app.models import Feedback, Listing, UserPreference
+
+# 各维度权重（总分 100）
+W_DESTINATION = 30
+W_TAGS = 30
+W_PRICE = 20
+W_RATING = 10
+W_GUESTS = 10
+
+# 反馈分值调整
+FEEDBACK_ADJUST = {"favorite": 10, "skip": -5, "dislike": -30}
+
+
+class ScoreBreakdown(BaseModel):
+    """各维度得分明细。"""
+
+    destination: float
+    tags: float
+    price: float
+    rating: float
+    guests: float
+    feedback: float = 0.0
+    total: float
+
+
+class Recommendation(BaseModel):
+    """单条推荐结果。"""
+
+    listing: Listing
+    score: float
+    reasons: list[str]
+    breakdown: ScoreBreakdown
+
+
+def _city(location: str) -> str:
+    """从 '大理·才村' 这类位置串中提取城市。"""
+    return location.split("·")[0].strip()
+
+
+def _score_destination(listing: Listing, pref: UserPreference) -> float:
+    if not pref.destination:
+        return W_DESTINATION / 2  # 目的地不限，给中性分
+    return W_DESTINATION if _city(listing.location) == pref.destination.strip() else 0.0
+
+
+def _match_tags(listing: Listing, pref: UserPreference) -> list[str]:
+    if not pref.tags:
+        return []
+    wanted = set(pref.tags)
+    return [tag for tag in listing.tags if tag in wanted]
+
+
+def _score_tags(listing: Listing, pref: UserPreference) -> float:
+    if not pref.tags:
+        return W_TAGS / 2  # 无偏好标签，给中性分
+    matched = len(_match_tags(listing, pref))
+    return W_TAGS * matched / len(set(pref.tags))
+
+
+def _score_price(listing: Listing, pref: UserPreference) -> float:
+    price = listing.price_per_night
+    if price < pref.budget_min:
+        return W_PRICE / 2  # 低于预算下限，部分匹配
+    if price <= pref.budget_max:
+        return float(W_PRICE)
+    over = price - pref.budget_max
+    return max(0.0, W_PRICE - over / max(pref.budget_max, 1) * W_PRICE)
+
+
+def _score_rating(listing: Listing) -> float:
+    return listing.rating / 5 * W_RATING
+
+
+def _score_guests(listing: Listing, pref: UserPreference) -> float:
+    if listing.max_guests >= pref.guests:
+        return float(W_GUESTS)
+    return max(0.0, W_GUESTS - (pref.guests - listing.max_guests) * 5)
+
+
+def _feedback_adjustment(listing_id: int, feedback: list[Feedback] | None) -> float:
+    if not feedback:
+        return 0.0
+    return sum(FEEDBACK_ADJUST.get(f.action, 0) for f in feedback if f.listing_id == listing_id)
+
+
+def _build_reasons(
+    listing: Listing,
+    pref: UserPreference,
+    matched: list[str],
+    breakdown: ScoreBreakdown,
+) -> list[str]:
+    """根据得分明细生成人类可读的推荐理由（最多 3 条）。"""
+    reasons: list[str] = []
+    if matched:
+        reasons.append(f"符合你的{'、'.join(matched[:3])}偏好")
+    if breakdown.destination >= W_DESTINATION and pref.destination:
+        reasons.append(f"位于你指定的{pref.destination}")
+    if breakdown.price >= W_PRICE:
+        reasons.append(f"预算内（¥{listing.price_per_night}/晚）")
+    if listing.rating >= 4.7:
+        reasons.append(f"高分 {listing.rating}")
+    if breakdown.guests >= W_GUESTS and pref.guests > 2:
+        reasons.append(f"可住 {pref.guests} 人")
+    if breakdown.feedback < 0:
+        reasons.append("你曾跳过类似房源，已降低优先级")
+    return reasons[:3]
+
+
+def score_listing(
+    listing: Listing,
+    pref: UserPreference,
+    feedback: list[Feedback] | None = None,
+) -> ScoreBreakdown:
+    """计算单个房源的得分明细。"""
+    d = _score_destination(listing, pref)
+    t = _score_tags(listing, pref)
+    p = _score_price(listing, pref)
+    r = _score_rating(listing)
+    g = _score_guests(listing, pref)
+    f = _feedback_adjustment(listing.id, feedback)
+    total = d + t + p + r + g + f
+    return ScoreBreakdown(
+        destination=d,
+        tags=t,
+        price=p,
+        rating=r,
+        guests=g,
+        feedback=f,
+        total=round(total, 2),
+    )
+
+
+def recommend(
+    pref: UserPreference,
+    listings: list[Listing],
+    limit: int = 10,
+    feedback: list[Feedback] | None = None,
+) -> list[Recommendation]:
+    """按得分降序返回推荐结果。"""
+    results: list[Recommendation] = []
+    for listing in listings:
+        breakdown = score_listing(listing, pref, feedback)
+        matched = _match_tags(listing, pref)
+        results.append(
+            Recommendation(
+                listing=listing,
+                score=breakdown.total,
+                reasons=_build_reasons(listing, pref, matched, breakdown),
+                breakdown=breakdown,
+            )
+        )
+    results.sort(key=lambda item: item.score, reverse=True)
+    return results[:limit]

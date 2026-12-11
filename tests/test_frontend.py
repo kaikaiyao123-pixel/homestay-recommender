@@ -59,3 +59,13 @@ def test_client_id_sent_in_requests():
     html = INDEX.read_text(encoding="utf-8")
     assert html.count("client_id: getClientId()") == 2, \
         "推荐与反馈两处请求都应携带 client_id"
+
+
+def test_feedback_state_synced_from_history():
+    """刷新后应根据历史反馈初始化按钮状态。"""
+    html = INDEX.read_text(encoding="utf-8")
+    assert "loadUserFeedback" in html, "缺少加载历史反馈的函数"
+    assert "applyFeedbackState" in html, "缺少根据历史反馈初始化按钮状态的函数"
+    assert "/api/feedback?client_id=" in html, "缺少按用户查询历史反馈的请求"
+    assert "userFeedback = await loadUserFeedback()" in html, \
+        "渲染推荐前必须先加载该用户的历史反馈"

@@ -51,6 +51,7 @@ button.submit:disabled { opacity: .6; cursor: not-allowed; }
 .actions button { flex: 1; padding: 7px 0; font-size: 12px; border: 1px solid var(--border); border-radius: 6px; background: #fff; color: var(--text); cursor: pointer; }
 .actions button:hover { border-color: var(--primary); color: var(--primary); }
 .actions button:disabled { opacity: .5; cursor: default; }
+.actions button.recorded { background: var(--primary); color: #fff; border-color: var(--primary); opacity: 1; }
 .modal { position: fixed; inset: 0; background: rgba(0,0,0,.4); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 10; }
 .modal[hidden] { display: none; }
 .modal-content { background: #fff; border-radius: 12px; padding: 28px; max-width: 520px; width: 100%; position: relative; }
@@ -104,6 +105,8 @@ button.submit:disabled { opacity: .6; cursor: not-allowed; }
 </div>
 <script>
 const selectedTags = new Set();
+const ACTION_LABELS = { favorite: '收藏', skip: '跳过', dislike: '不喜欢' };
+let userFeedback = {};
 
 function getClientId() {
   let id = window.localStorage.getItem('homestay_client_id');
@@ -155,6 +158,25 @@ async function loadOptions() {
   });
 }
 
+async function loadUserFeedback() {
+  const resp = await fetch('/api/feedback?client_id=' + encodeURIComponent(getClientId()));
+  if (!resp.ok) return {};
+  const rows = await resp.json();
+  const map = {};
+  rows.forEach(function (row) { map[row.listing_id] = row.action; });
+  return map;
+}
+
+function applyFeedbackState(card, listingId) {
+  const recorded = userFeedback[listingId];
+  card.querySelectorAll('.actions button').forEach(function (btn) {
+    const isRecorded = btn.dataset.action === recorded;
+    btn.textContent = isRecorded ? '已记录' : ACTION_LABELS[btn.dataset.action];
+    btn.disabled = isRecorded;
+    btn.classList.toggle('recorded', isRecorded);
+  });
+}
+
 function renderResults(items) {
   const box = document.getElementById('results');
   box.innerHTML = '';
@@ -185,6 +207,7 @@ function renderResults(items) {
     card.querySelector('.card-img').addEventListener('click', function () {
       showDetail(listing.id);
     });
+    applyFeedbackState(card, listing.id);
     card.querySelectorAll('.actions button').forEach(function (btn) {
       btn.addEventListener('click', async function () {
         await fetch('/api/feedback', {
@@ -197,8 +220,8 @@ function renderResults(items) {
             client_id: getClientId()
           })
         });
-        btn.textContent = '已记录';
-        btn.disabled = true;
+        userFeedback[listing.id] = btn.dataset.action;
+        applyFeedbackState(card, listing.id);
       });
     });
     box.appendChild(card);
@@ -242,6 +265,7 @@ document.getElementById('pref-form').addEventListener('submit', async function (
     });
     if (!resp.ok) throw new Error('请求失败');
     const items = await resp.json();
+    userFeedback = await loadUserFeedback();
     document.getElementById('result-count').textContent = '（' + items.length + ' 套）';
     renderResults(items);
     document.getElementById('results-section').hidden = false;

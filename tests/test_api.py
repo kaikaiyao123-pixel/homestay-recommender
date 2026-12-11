@@ -93,6 +93,15 @@ def test_invalid_feedback_rejected(client):
     assert resp.status_code == 400
 
 
+def test_recommend_rejects_invalid_budget(client):
+    payload = {
+        "preference": {"budget_min": 800, "budget_max": 200},
+        "limit": 5,
+    }
+    resp = client.post("/api/recommend", json=payload)
+    assert resp.status_code == 422
+
+
 def test_feedback_affects_recommendation(client):
     payload = {
         "preference": {"destination": "大理", "tags": ["湖景"], "budget_max": 100000},

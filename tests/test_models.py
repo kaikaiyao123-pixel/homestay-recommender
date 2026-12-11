@@ -39,6 +39,16 @@ def test_user_preference_defaults():
     assert pref.tags == []
 
 
+def test_user_preference_rejects_invalid_budget_range():
+    with pytest.raises(ValidationError, match="budget_min 不能大于 budget_max"):
+        UserPreference(budget_min=800, budget_max=200)
+
+
+def test_user_preference_accepts_equal_budget():
+    pref = UserPreference(budget_min=500, budget_max=500)
+    assert pref.budget_min == 500 and pref.budget_max == 500
+
+
 def test_feedback_action_validation():
     assert Feedback.is_valid_action("favorite") is True
     assert Feedback.is_valid_action("skip") is True

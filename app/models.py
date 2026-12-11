@@ -1,6 +1,6 @@
 """数据模型定义：房源、用户偏好、反馈。"""
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class Listing(BaseModel):
@@ -26,6 +26,12 @@ class UserPreference(BaseModel):
     budget_max: int = Field(ge=0, default=100000)
     guests: int = Field(ge=1, default=2)
     tags: list[str] = Field(default_factory=list, description="用户偏好的风格标签")
+
+    @model_validator(mode="after")
+    def validate_budget_range(self) -> "UserPreference":
+        if self.budget_min > self.budget_max:
+            raise ValueError("budget_min 不能大于 budget_max")
+        return self
 
 
 class Feedback(BaseModel):

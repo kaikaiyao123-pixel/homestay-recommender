@@ -61,6 +61,15 @@ def test_client_id_sent_in_requests():
         "推荐与反馈两处请求都应携带 client_id"
 
 
+def test_svg_illustrations_inline():
+    """房源插画必须内联 SVG，覆盖多种场景，保持零外部依赖。"""
+    html = INDEX.read_text(encoding="utf-8")
+    assert "illustrationFor" in html, "缺少插画生成函数"
+    for scene in ["seaScene", "lakeScene", "mountainScene", "oldTownScene", "springScene", "countryScene", "defaultScene"]:
+        assert scene in html, f"缺少插画场景: {scene}"
+    assert 'viewBox="0 0 280 120"' in html, "插画 SVG viewBox 不一致"
+
+
 def test_feedback_state_synced_from_history():
     """刷新后应根据历史反馈初始化按钮状态。"""
     html = INDEX.read_text(encoding="utf-8")

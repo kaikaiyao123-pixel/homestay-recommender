@@ -34,6 +34,7 @@ class Feedback(BaseModel):
     listing_id: int
     action: str = Field(description="行为类型：favorite / skip / dislike")
     reason: str = Field(default="", description="不喜欢的原因（可选）")
+    client_id: str = Field(default="anonymous", description="用户标识，用于隔离不同用户的反馈")
 
     @staticmethod
     def is_valid_action(action: str) -> bool:

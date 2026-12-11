@@ -33,6 +33,7 @@ app.add_middleware(
 class RecommendRequest(BaseModel):
     preference: UserPreference
     limit: int = Field(default=10, ge=1, le=40)
+    client_id: str = Field(default="anonymous", description="用户标识")
 
 
 @app.get("/api/health")
@@ -72,12 +73,12 @@ def get_destinations():
 
 @app.post("/api/recommend", response_model=list[Recommendation])
 def post_recommend(request: RecommendRequest):
-    """根据偏好返回推荐，并叠加历史反馈。"""
+    """根据偏好返回推荐，仅叠加当前用户的历史反馈。"""
     return recommend(
         pref=request.preference,
         listings=load_listings(),
         limit=request.limit,
-        feedback=load_feedback(),
+        feedback=load_feedback(request.client_id),
     )
 
 
@@ -91,9 +92,9 @@ def post_feedback(feedback: Feedback):
 
 
 @app.get("/api/feedback", response_model=list[Feedback])
-def list_feedback():
-    """查看已记录的反馈（调试用）。"""
-    return load_feedback()
+def list_feedback(client_id: str = "anonymous"):
+    """查看指定用户的反馈（调试用）。"""
+    return load_feedback(client_id)
 
 
 # 静态前端放在最后挂载，避免拦截 API 路由

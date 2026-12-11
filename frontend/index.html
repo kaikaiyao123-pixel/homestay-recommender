@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>民宿房源智能推荐</title>
+<style>
+:root {
+  --bg: #f5f7fa;
+  --surface: #ffffff;
+  --primary: #2563eb;
+  --primary-dark: #1d4ed8;
+  --text: #1f2937;
+  --muted: #6b7280;
+  --border: #e5e7eb;
+  --reason-bg: #eff6ff;
+  --tag-bg: #f3f4f6;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }
+header { background: var(--primary); color: #fff; padding: 28px 20px; text-align: center; }
+header h1 { margin: 0 0 6px; font-size: 24px; }
+header p { margin: 0; opacity: .9; font-size: 14px; }
+main { max-width: 1080px; margin: 24px auto; padding: 0 16px; }
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 24px; margin-bottom: 24px; }
+.panel h2 { margin: 0 0 18px; font-size: 18px; }
+.field { margin-bottom: 16px; }
+.field-row { display: flex; gap: 16px; }
+.field-row .field { flex: 1; }
+label { display: block; font-size: 13px; font-weight: 500; margin-bottom: 6px; }
+input, select { width: 100%; padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px; background: #fff; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { padding: 6px 14px; border: 1px solid var(--border); border-radius: 999px; background: #fff; color: var(--text); font-size: 13px; cursor: pointer; }
+.chip.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+button.submit { background: var(--primary); color: #fff; border: none; border-radius: 8px; padding: 11px 28px; font-size: 15px; cursor: pointer; }
+button.submit:hover { background: var(--primary-dark); }
+button.submit:disabled { opacity: .6; cursor: not-allowed; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 18px; }
+.card { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: #fff; display: flex; flex-direction: column; }
+.card-img { height: 120px; background: linear-gradient(135deg,#dbeafe,#93c5fd); display: flex; align-items: center; justify-content: center; color: #1e3a8a; font-weight: 500; cursor: pointer; }
+.card-body { padding: 16px; flex: 1; display: flex; flex-direction: column; }
+.card-body h3 { margin: 0 0 6px; font-size: 15px; }
+.loc { color: var(--muted); font-size: 12px; margin: 0 0 4px; }
+.price { color: var(--primary); font-weight: 500; font-size: 16px; margin: 4px 0 8px; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.tag { background: var(--tag-bg); border-radius: 6px; padding: 2px 8px; font-size: 11px; color: var(--muted); }
+.reasons { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.reason { background: var(--reason-bg); color: var(--primary-dark); border-radius: 6px; padding: 3px 8px; font-size: 11px; }
+.actions { margin-top: auto; display: flex; gap: 8px; }
+.actions button { flex: 1; padding: 7px 0; font-size: 12px; border: 1px solid var(--border); border-radius: 6px; background: #fff; color: var(--text); cursor: pointer; }
+.actions button:hover { border-color: var(--primary); color: var(--primary); }
+.actions button:disabled { opacity: .5; cursor: default; }
+.modal { position: fixed; inset: 0; background: rgba(0,0,0,.4); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 10; }
+.modal[hidden] { display: none; }
+.modal-content { background: #fff; border-radius: 12px; padding: 28px; max-width: 520px; width: 100%; position: relative; }
+.modal-content .close { position: absolute; top: 12px; right: 16px; background: none; border: none; font-size: 22px; cursor: pointer; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>民宿房源智能推荐</h1>
+  <p>告诉我们你的偏好，为你挑选合适的房源</p>
+</header>
+<main>
+  <section class="panel" id="questionnaire">
+    <h2>你的出行偏好</h2>
+    <form id="pref-form">
+      <div class="field">
+        <label for="destination">目的地</label>
+        <select id="destination"><option value="">不限</option></select>
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label for="budget-min">最低预算（元/晚）</label>
+          <input type="number" id="budget-min" value="0" min="0">
+        </div>
+        <div class="field">
+          <label for="budget-max">最高预算（元/晚）</label>
+          <input type="number" id="budget-max" value="800" min="0">
+        </div>
+      </div>
+      <div class="field">
+        <label for="guests">入住人数</label>
+        <input type="number" id="guests" value="2" min="1">
+      </div>
+      <div class="field">
+        <label>偏好标签（可多选）</label>
+        <div class="chips" id="tag-chips"></div>
+      </div>
+      <button type="submit" class="submit" id="submit-btn">生成推荐</button>
+    </form>
+  </section>
+  <section class="panel" id="results-section" hidden>
+    <h2>为你推荐 <span id="result-count"></span></h2>
+    <div class="grid" id="results"></div>
+  </section>
+</main>
+<div class="modal" id="modal" hidden>
+  <div class="modal-content">
+    <button class="close" id="modal-close">&times;</button>
+    <div id="modal-body"></div>
+  </div>
+</div>
+<script>
+const selectedTags = new Set();
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+
+async function loadOptions() {
+  const [tagsRes, destRes] = await Promise.all([
+    fetch('/api/tags'),
+    fetch('/api/destinations')
+  ]);
+  const tags = (await tagsRes.json()).tags;
+  const destinations = (await destRes.json()).destinations;
+
+  const chipBox = document.getElementById('tag-chips');
+  tags.forEach(function (tag) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'chip';
+    btn.textContent = tag;
+    btn.addEventListener('click', function () {
+      if (selectedTags.has(tag)) {
+        selectedTags.delete(tag);
+        btn.classList.remove('active');
+      } else {
+        selectedTags.add(tag);
+        btn.classList.add('active');
+      }
+    });
+    chipBox.appendChild(btn);
+  });
+
+  const select = document.getElementById('destination');
+  destinations.forEach(function (dest) {
+    const option = document.createElement('option');
+    option.value = dest;
+    option.textContent = dest;
+    select.appendChild(option);
+  });
+}
+
+function renderResults(items) {
+  const box = document.getElementById('results');
+  box.innerHTML = '';
+  items.forEach(function (item) {
+    const listing = item.listing;
+    const card = document.createElement('article');
+    card.className = 'card';
+    const tagHtml = listing.tags.map(function (t) {
+      return '<span class="tag">' + escapeHtml(t) + '</span>';
+    }).join('');
+    const reasonHtml = item.reasons.map(function (r) {
+      return '<span class="reason">' + escapeHtml(r) + '</span>';
+    }).join('');
+    card.innerHTML =
+      '<div class="card-img"><span>' + escapeHtml(listing.tags[0] || '民宿') + '</span></div>' +
+      '<div class="card-body">' +
+        '<h3>' + escapeHtml(listing.title) + '</h3>' +
+        '<p class="loc">' + escapeHtml(listing.location) + ' · 评分 ' + listing.rating + '</p>' +
+        '<p class="price">¥' + listing.price_per_night + ' / 晚</p>' +
+        '<div class="tags">' + tagHtml + '</div>' +
+        '<div class="reasons">' + reasonHtml + '</div>' +
+        '<div class="actions">' +
+          '<button data-action="favorite" data-id="' + listing.id + '">收藏</button>' +
+          '<button data-action="skip" data-id="' + listing.id + '">跳过</button>' +
+          '<button data-action="dislike" data-id="' + listing.id + '">不喜欢</button>' +
+        '</div>' +
+      '</div>';
+    card.querySelector('.card-img').addEventListener('click', function () {
+      showDetail(listing.id);
+    });
+    card.querySelectorAll('.actions button').forEach(function (btn) {
+      btn.addEventListener('click', async function () {
+        await fetch('/api/feedback', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            listing_id: Number(btn.dataset.id),
+            action: btn.dataset.action,
+            reason: ''
+          })
+        });
+        btn.textContent = '已记录';
+        btn.disabled = true;
+      });
+    });
+    box.appendChild(card);
+  });
+}
+
+async function showDetail(id) {
+  const resp = await fetch('/api/listings/' + id);
+  if (!resp.ok) return;
+  const listing = await resp.json();
+  document.getElementById('modal-body').innerHTML =
+    '<h2>' + escapeHtml(listing.title) + '</h2>' +
+    '<p>' + escapeHtml(listing.location) + ' · ¥' + listing.price_per_night + '/晚 · 评分 ' + listing.rating + '</p>' +
+    '<p>' + escapeHtml(listing.description) + '</p>' +
+    '<p>标签：' + escapeHtml(listing.tags.join('、')) + '</p>' +
+    '<p>可住 ' + listing.max_guests + ' 人 · ' + listing.bedrooms + ' 室</p>';
+  document.getElementById('modal').hidden = false;
+}
+
+document.getElementById('pref-form').addEventListener('submit', async function (event) {
+  event.preventDefault();
+  const btn = document.getElementById('submit-btn');
+  btn.disabled = true;
+  btn.textContent = '推荐中...';
+  try {
+    const payload = {
+      preference: {
+        destination: document.getElementById('destination').value,
+        budget_min: Number(document.getElementById('budget-min').value) || 0,
+        budget_max: Number(document.getElementById('budget-max').value) || 100000,
+        guests: Number(document.getElementById('guests').value) || 2,
+        tags: Array.from(selectedTags)
+      },
+      limit: 12
+    };
+    const resp = await fetch('/api/recommend', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!resp.ok) throw new Error('请求失败');
+    const items = await resp.json();
+    document.getElementById('result-count').textContent = '（' + items.length + ' 套）';
+    renderResults(items);
+    document.getElementById('results-section').hidden = false;
+  } catch (err) {
+    alert('推荐失败：' + err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '生成推荐';
+  }
+});
+
+document.getElementById('modal-close').addEventListener('click', function () {
+  document.getElementById('modal').hidden = true;
+});
+
+loadOptions();
+</script>
+</body>
+</html>

@@ -1,9 +1,11 @@
 """民宿推荐系统 API 入口。"""
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app.database import init_db, load_feedback, save_feedback
@@ -33,8 +35,8 @@ class RecommendRequest(BaseModel):
     limit: int = Field(default=10, ge=1, le=40)
 
 
-@app.get("/")
-def root():
+@app.get("/api/health")
+def health():
     return {"status": "ok", "message": "民宿房源智能推荐系统 API"}
 
 
@@ -92,3 +94,8 @@ def post_feedback(feedback: Feedback):
 def list_feedback():
     """查看已记录的反馈（调试用）。"""
     return load_feedback()
+
+
+# 静态前端放在最后挂载，避免拦截 API 路由
+frontend_dir = Path(__file__).parent.parent / "frontend"
+app.mount("/", StaticFiles(directory=str(frontend_dir), html=True), name="frontend")

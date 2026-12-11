@@ -15,10 +15,16 @@ def client(tmp_path, monkeypatch):
         yield c
 
 
-def test_root(client):
-    resp = client.get("/")
+def test_health(client):
+    resp = client.get("/api/health")
     assert resp.status_code == 200
     assert resp.json()["status"] == "ok"
+
+
+def test_frontend_homepage(client):
+    resp = client.get("/")
+    assert resp.status_code == 200
+    assert "民宿房源智能推荐" in resp.text
 
 
 def test_list_listings(client):

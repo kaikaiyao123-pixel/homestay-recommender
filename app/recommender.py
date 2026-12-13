@@ -165,11 +165,15 @@ def recommend(
     listings: list[Listing],
     limit: int = 10,
     feedback: list[Feedback] | None = None,
+    ranker: object | None = None,
 ) -> list[Recommendation]:
     """按得分降序返回推荐结果。
 
     目的地是硬约束：指定后只考虑该城市的房源。若该城市无房源，
     则降级为全部房源的热门推荐（按评分降序），并标记 degraded 与提示。
+
+    ranker 为可选模型层（遵循 app.ranking.Ranker 协议）：提供时对规则分
+    做融合；不提供时行为与纯规则版完全一致。
     """
     degraded = False
     candidates = listings
@@ -190,6 +194,12 @@ def recommend(
     results: list[Recommendation] = []
     for listing in candidates:
         breakdown = score_listing(listing, effective_pref, feedback)
+        score = breakdown.total
+        if ranker is not None:
+            # 延迟导入：ranking 模块引用本模块的 ScoreBreakdown，避免循环导入
+            from app.ranking import blend
+            model_score = ranker.score(listing, effective_pref, feedback or [], breakdown)
+            score = blend(breakdown.total, model_score)
         matched = _match_tags(listing, effective_pref)
         reasons = _build_reasons(listing, effective_pref, matched, breakdown, feedback)
         if degraded:
@@ -197,7 +207,7 @@ def recommend(
         results.append(
             Recommendation(
                 listing=listing,
-                score=breakdown.total,
+                score=round(score, 2),
                 reasons=reasons[:3],
                 breakdown=breakdown,
                 degraded=degraded,

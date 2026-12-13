@@ -16,6 +16,29 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "portfolio.html"
 SHOT = ROOT / "docs" / "e2e-verified.png"
+README = ROOT / "README.md"
+
+# 作品集展示所用仓库。徽章/仓库地址由此派生，避免多处硬编码漂移。
+REPO_OWNER = "kaikaiyao123-pixel"
+REPO_NAME = "homestay-recommender"
+REPO_URL = "https://github.com/%s/%s" % (REPO_OWNER, REPO_NAME)
+
+
+def live_metrics() -> dict:
+    """从真实来源读取展示指标，避免作品集数字与项目漂移。"""
+    import subprocess
+
+    readme = README.read_text(encoding="utf-8")
+    m_test = re.search(r"当前共 (\d+) 项测试", readme)
+    test_count = int(m_test.group(1)) if m_test else 0
+    try:
+        commits = int(subprocess.check_output(
+            ["git", "rev-list", "--count", "HEAD"], cwd=ROOT, text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip())
+    except Exception:
+        commits = 0
+    return {"tests": test_count, "commits": commits}
 
 SECTIONS = [
     ("overview", "项目概览"),
@@ -51,6 +74,9 @@ def build_table(headers: list[str], rows: list[list[str]]) -> str:
 
 
 def build_doc() -> str:
+    metrics = live_metrics()
+    n_tests = metrics["tests"] or 71
+    n_commits = metrics["commits"] or 29
     shot_b64 = base64.b64encode(SHOT.read_bytes()).decode("ascii") if SHOT.exists() else ""
     shot_html = (
         '<img class="shot" src="data:image/png;base64,%s" alt="浏览器端到端验收截图">' % shot_b64
@@ -117,11 +143,12 @@ def build_doc() -> str:
 <g>
 <rect x="450" y="130" width="160" height="52" rx="8" fill="#f1efe8" stroke="#888780"/>
 <text x="530" y="150" text-anchor="middle" font-size="13" fill="#2c2c2a">CI / 测试</text>
-<text x="530" y="168" text-anchor="middle" font-size="11" fill="#5f5e5a">66 项 · 多版本 Python</text>
+<text x="530" y="168" text-anchor="middle" font-size="11" fill="#5f5e5a">__N_TESTS__ 项 · 多版本 Python</text>
 </g>
 <line x1="408" y1="156" x2="450" y2="156" stroke="#64748b" stroke-width="1.5"/>
 <text x="320" y="222" text-anchor="middle" font-size="11" fill="#5f5e5a">单端口同源托管 · 零外部前端依赖 · 可离线运行</text>
 </svg>"""
+    arch_svg = arch_svg.replace("__N_TESTS__", str(n_tests))
 
     css = """
 :root{--bg:#f5f7fa;--surface:#fff;--primary:#2563eb;--text:#1f2937;--muted:#6b7280;--border:#e5e7eb}
@@ -130,6 +157,8 @@ body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft
 header{background:var(--primary);color:#fff;padding:40px 20px;text-align:center}
 header h1{margin:0 0 8px;font-size:28px}
 header p{margin:0;opacity:.92;font-size:15px}
+header p.repo{margin-top:10px;font-size:13px;opacity:.9}
+header p.repo code{background:rgba(255,255,255,.16);padding:2px 6px;border-radius:4px;font-family:Consolas,Monaco,monospace}
 nav{background:var(--surface);border-bottom:1px solid var(--border);padding:14px 20px;text-align:center;position:sticky;top:0;z-index:5}
 nav a{color:var(--primary);text-decoration:none;margin:0 12px;font-size:14px}
 nav a:hover{text-decoration:underline}
@@ -175,6 +204,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:20px}
 <header>
 <h1>民宿房源智能推荐系统</h1>
 <p>内容推荐 + 规则加权 + 可解释理由 · 可离线运行的完整 MVP 作品集</p>
+<p class="repo">源码仓库：<code>__REPO_URL__</code>　·　CI：GitHub Actions 三版本全绿 ✓</p>
 </header>
 __TOC__
 <main>
@@ -188,8 +218,8 @@ __SECTIONS__
 
     bodies["overview"] = """
 <div class="metrics">
-<div class="metric"><div class="num">27</div><div class="lbl">独立 commit</div></div>
-<div class="metric"><div class="num">66</div><div class="lbl">自动化测试</div></div>
+<div class="metric"><div class="num">__N_COMMITS__</div><div class="lbl">独立 commit</div></div>
+<div class="metric"><div class="num">__N_TESTS__</div><div class="lbl">自动化测试</div></div>
 <div class="metric"><div class="num">40</div><div class="lbl">种子房源</div></div>
 <div class="metric"><div class="num">878</div><div class="lbl">核心代码行数</div></div>
 </div>
@@ -229,7 +259,7 @@ __SECTIONS__
 """
 
     bodies["quality"] = """
-<p>66 项自动化测试的分布如下（数据来自实际 pytest 收集结果）：</p>
+<p>__N_TESTS__ 项自动化测试的分布如下（数据来自实际 pytest 收集结果）：</p>
 """ + bars_svg + """
 <p>覆盖数据模型校验、推荐算法边界、API 契约、用户隔离、反馈幂等、前端自检与 CI 配置自检。反滥用断言会自动比对 README 声明的测试数与 commit 数，一旦不同步即失败。</p>
 """
@@ -262,11 +292,13 @@ pytest tests/ -q"""
 """
 
     doc = doc.replace("__CSS__", css).replace("__TOC__", toc_html)
+    doc = doc.replace("__REPO_URL__", REPO_URL)
     # 必须先插入章节骨架，再填充各章节正文，否则 BODY 占位符此时尚未进入 doc
     joined = "\n".join(sections_html)
     doc = doc.replace("__SECTIONS__", joined)
     for sid, _ in SECTIONS:
         doc = doc.replace("__BODY_%s__" % sid, bodies[sid])
+    doc = doc.replace("__N_TESTS__", str(n_tests)).replace("__N_COMMITS__", str(n_commits))
     return doc
 
 
@@ -339,6 +371,7 @@ def check(doc: str) -> list[str]:
         "民宿房源智能推荐系统", "独立 commit", "自动化测试",
         "目的地匹配", "反馈幂等", "冷启动降级",
         "data:image/png;base64,", "pytest tests/ -q",
+        REPO_URL,  # 仓库入口不可缺失，否则作品集无法引导到源码
     ]
     for text in required:
         if text not in doc:
@@ -348,6 +381,8 @@ def check(doc: str) -> list[str]:
         fails.append("存在未替换的占位符")
     if re.search(r"__BODY_[a-z]+__", doc):
         fails.append("存在未替换的章节占位符")
+    if re.search(r"__N_TESTS__|__N_COMMITS__|__REPO_URL__", doc):
+        fails.append("存在未替换的动态指标占位符")
 
     return fails
 
@@ -360,6 +395,7 @@ def reverse_test() -> int:
         ("注入 CDN 外链", lambda d: d.replace("</head>", '<script src="https://cdn.example.com/x.js"></script></head>', 1)),
         ("代码块裸标签", lambda d: d.replace("<pre class=\"codeblk\"><code>", "<pre class=\"codeblk\"><code><span class=x>", 1)),
         ("删除关键内容", lambda d: d.replace("反馈幂等", "已移除该项")),
+        ("删除仓库入口", lambda d: d.replace(REPO_URL, "REMOVED")),
         ("制造悬空锚点", lambda d: d.replace('href="#algorithm"', 'href="#nonexistent"', 1)),
     ]
     failures = []

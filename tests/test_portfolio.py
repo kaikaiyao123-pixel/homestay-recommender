@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from build_portfolio import SECTIONS, build_doc, check, reverse_test  # noqa: E402
+from build_portfolio import REPO_URL, SECTIONS, build_doc, check, reverse_test  # noqa: E402
 
 PORTFOLIO = ROOT / "docs" / "portfolio.html"
 PREVIEW = ROOT / "docs" / "portfolio-preview.png"
@@ -19,6 +19,18 @@ def test_generated_file_exists():
 
 def test_checker_passes_on_generated_doc():
     assert check(build_doc()) == [], "生成的文档必须通过自检"
+
+
+def test_committed_file_matches_generator():
+    """磁盘上的成品必须与生成器输出一致，防止改了生成器却忘记重新生成。"""
+    assert PORTFOLIO.read_text(encoding="utf-8") == build_doc(), \
+        "portfolio.html 已过期，请运行 python scripts/build_portfolio.py 重新生成"
+
+
+def test_repo_link_present():
+    """作品集必须提供源码仓库入口，否则无法引导招聘方查看代码。"""
+    doc = PORTFOLIO.read_text(encoding="utf-8")
+    assert REPO_URL in doc, "展示页缺少 GitHub 仓库地址"
 
 
 def test_checker_catches_injected_errors():

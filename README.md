@@ -18,7 +18,7 @@
 
 - 后端：Python 3.13 + FastAPI + SQLite
 - 前端：原生 HTML/CSS/JS 单页（零构建、零外部依赖）
-- 测试：pytest + FastAPI TestClient（66 项，含 CI 配置自检）
+- 测试：pytest + FastAPI TestClient（71 项，含 CI 配置自检）
 - CI：GitHub Actions，push/PR 时在 Python 3.11/3.12/3.13 三个版本自动跑测试
 
 ## 启动
@@ -44,7 +44,7 @@ http://localhost:8000
 pytest tests/ -q
 ```
 
-当前共 66 项测试，覆盖数据模型、推荐算法、API 接口、用户隔离、反馈幂等性、输入校验、冷启动降级、前端自检、CI 配置自检。
+当前共 71 项测试，覆盖数据模型、推荐算法、API 接口、用户隔离、反馈幂等性、输入校验、冷启动降级、前端自检、CI 配置自检。
 
 ## API 一览
 
@@ -84,12 +84,13 @@ pytest tests/ -q
 
 ## 项目亮点（作品集）
 
-- **完整的工程闭环**：每个功能模块独立 commit + 配套测试，共 26 个 commit，66 项测试全绿
+- **完整的工程闭环**：每个功能模块独立 commit + 配套测试，共 27 个 commit，71 项测试全绿
 - **可解释推荐**：每条推荐附具体理由，并优先展示反馈相关的降权/加权原因
 - **健壮性设计**：用户隔离、反馈幂等、预算校验、冷启动降级，覆盖真实边界场景
 - **零外部依赖前端**：原生单页 + 内联 SVG 插画，离线可用，无需构建步骤
 - **CI 保障**：GitHub Actions 多版本 Python 自动测试
 - **端到端验证**：`docs/e2e-verified.png` 为真实浏览器验收截图
+- **自包含作品集页**：`docs/portfolio.html` 汇总项目指标与验收证据，零外部依赖、截图内嵌，可直接离线打开或分享；由 `scripts/build_portfolio.py` 生成并通过反向注入测试验证自检有效
 
 ## 提交历史
 

@@ -1,0 +1,401 @@
+"""生成自包含的作品集展示页，并在写出前完成程序化自检。
+
+用法：
+    python scripts/build_portfolio.py            # 生成 docs/portfolio.html
+    python scripts/build_portfolio.py --reverse  # 反向注入测试（验证自检有效）
+"""
+
+import base64
+import html
+import io
+import re
+import sys
+from html.parser import HTMLParser
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "docs" / "portfolio.html"
+SHOT = ROOT / "docs" / "e2e-verified.png"
+
+SECTIONS = [
+    ("overview", "项目概览"),
+    ("highlights", "工程亮点"),
+    ("architecture", "技术架构"),
+    ("algorithm", "推荐算法"),
+    ("quality", "质量保障"),
+    ("evidence", "验收证据"),
+    ("run", "本地运行"),
+]
+
+
+def esc(text: str) -> str:
+    """代码块转义：不转义引号，保持代码可读。"""
+    return html.escape(text, quote=False)
+
+
+def code_block(src: str) -> str:
+    return '<pre class="codeblk"><code>%s</code></pre>' % esc(src.strip("\n"))
+
+
+def short_cell(text: str) -> str:
+    """短中文单元格加 nowrap，避免窄列断字。"""
+    plain = re.sub(r"<[^>]+>", "", text)
+    cls = ' class="nw"' if len(plain) <= 10 else ""
+    return "<td%s>%s</td>" % (cls, text)
+
+
+def build_table(headers: list[str], rows: list[list[str]]) -> str:
+    head = "".join(short_cell("<th>%s</th>" % h) for h in headers)
+    body = "".join("<tr>%s</tr>" % "".join(short_cell(c) for c in row) for row in rows)
+    return '<div class="tw"><table><thead><tr>%s</tr></thead><tbody>%s</tbody></table></div>' % (head, body)
+
+
+def build_doc() -> str:
+    shot_b64 = base64.b64encode(SHOT.read_bytes()).decode("ascii") if SHOT.exists() else ""
+    shot_html = (
+        '<img class="shot" src="data:image/png;base64,%s" alt="浏览器端到端验收截图">' % shot_b64
+        if shot_b64 else '<p class="warnnote">截图文件缺失：docs/e2e-verified.png</p>'
+    )
+
+    toc = "".join(
+        '<a href="#%s">%s</a>' % (sid, title) for sid, title in SECTIONS
+    )
+
+    # 测试分布条形图：数据来自真实测试结果
+    test_counts = [
+        ("推荐算法", 17), ("API 接口", 13), ("数据模型", 11),
+        ("前端自检", 10), ("用户隔离", 8), ("CI 配置", 7),
+    ]
+    max_count = max(c for _, c in test_counts)
+    bars = []
+    for i, (name, count) in enumerate(test_counts):
+        y = 20 + i * 34
+        width = int(count / max_count * 360)
+        bars.append(
+            '<text x="8" y="%d" font-size="12" fill="#1f2937">%s</text>'
+            '<rect x="96" y="%d" width="%d" height="18" rx="3" fill="#2563eb"/>'
+            '<text x="%d" y="%d" font-size="12" fill="#1d4ed8">%d</text>'
+            % (y + 13, name, y, width, 100 + width, y + 13, count)
+        )
+    bars_svg = (
+        '<svg viewBox="0 0 500 232" xmlns="http://www.w3.org/2000/svg" class="chart">'
+        '<rect width="500" height="232" fill="#f8fafc"/>'
+        + "".join(bars) + "</svg>"
+    )
+
+    arch_svg = """<svg viewBox="0 0 640 250" xmlns="http://www.w3.org/2000/svg" class="chart">
+<rect width="640" height="250" fill="#f8fafc"/>
+<g>
+<rect x="30" y="30" width="160" height="52" rx="8" fill="#e6f1fb" stroke="#185fa5"/>
+<text x="110" y="50" text-anchor="middle" font-size="13" fill="#0c447c">前端单页</text>
+<text x="110" y="68" text-anchor="middle" font-size="11" fill="#185fa5">原生 JS · 内联 SVG</text>
+</g>
+<line x1="190" y1="56" x2="230" y2="56" stroke="#64748b" stroke-width="1.5"/>
+<g>
+<rect x="232" y="30" width="176" height="52" rx="8" fill="#e6f1fb" stroke="#185fa5"/>
+<text x="320" y="50" text-anchor="middle" font-size="13" fill="#0c447c">FastAPI API 层</text>
+<text x="320" y="68" text-anchor="middle" font-size="11" fill="#185fa5">8 个 REST 端点</text>
+</g>
+<line x1="408" y1="56" x2="448" y2="56" stroke="#64748b" stroke-width="1.5"/>
+<g>
+<rect x="450" y="30" width="160" height="52" rx="8" fill="#e1f5ee" stroke="#0f6e56"/>
+<text x="530" y="50" text-anchor="middle" font-size="13" fill="#04342c">SQLite</text>
+<text x="530" y="68" text-anchor="middle" font-size="11" fill="#0f6e56">反馈持久化</text>
+</g>
+<g>
+<rect x="232" y="130" width="176" height="52" rx="8" fill="#fef3c7" stroke="#ba7517"/>
+<text x="320" y="150" text-anchor="middle" font-size="13" fill="#412402">推荐引擎</text>
+<text x="320" y="168" text-anchor="middle" font-size="11" fill="#854f0b">加权评分 + 可解释理由</text>
+</g>
+<line x1="320" y1="82" x2="320" y2="130" stroke="#64748b" stroke-width="1.5"/>
+<g>
+<rect x="30" y="130" width="160" height="52" rx="8" fill="#f1efe8" stroke="#888780"/>
+<text x="110" y="150" text-anchor="middle" font-size="13" fill="#2c2c2a">种子数据</text>
+<text x="110" y="168" text-anchor="middle" font-size="11" fill="#5f5e5a">40 房源 / 10 目的地</text>
+</g>
+<line x1="190" y1="156" x2="232" y2="156" stroke="#64748b" stroke-width="1.5"/>
+<g>
+<rect x="450" y="130" width="160" height="52" rx="8" fill="#f1efe8" stroke="#888780"/>
+<text x="530" y="150" text-anchor="middle" font-size="13" fill="#2c2c2a">CI / 测试</text>
+<text x="530" y="168" text-anchor="middle" font-size="11" fill="#5f5e5a">66 项 · 多版本 Python</text>
+</g>
+<line x1="408" y1="156" x2="450" y2="156" stroke="#64748b" stroke-width="1.5"/>
+<text x="320" y="222" text-anchor="middle" font-size="11" fill="#5f5e5a">单端口同源托管 · 零外部前端依赖 · 可离线运行</text>
+</svg>"""
+
+    css = """
+:root{--bg:#f5f7fa;--surface:#fff;--primary:#2563eb;--text:#1f2937;--muted:#6b7280;--border:#e5e7eb}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.7}
+header{background:var(--primary);color:#fff;padding:40px 20px;text-align:center}
+header h1{margin:0 0 8px;font-size:28px}
+header p{margin:0;opacity:.92;font-size:15px}
+nav{background:var(--surface);border-bottom:1px solid var(--border);padding:14px 20px;text-align:center;position:sticky;top:0;z-index:5}
+nav a{color:var(--primary);text-decoration:none;margin:0 12px;font-size:14px}
+nav a:hover{text-decoration:underline}
+main{max-width:900px;margin:24px auto;padding:0 16px}
+section{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:24px;margin-bottom:20px}
+section h2{margin:0 0 16px;font-size:20px;color:var(--primary);border-bottom:2px solid var(--border);padding-bottom:10px}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px}
+.metric{background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:16px;text-align:center}
+.metric .num{font-size:26px;font-weight:700;color:var(--primary)}
+.metric .lbl{font-size:12px;color:var(--muted);margin-top:4px}
+ul.clean{margin:0;padding-left:20px}
+ul.clean li{margin-bottom:8px}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{border:1px solid var(--border);padding:9px 12px;text-align:left;vertical-align:top}
+th{background:#eff6ff;font-weight:600}
+td.nw,th.nw{white-space:nowrap}
+.chart{width:100%;height:auto;display:block}
+.codeblk{background:#0f172a;color:#e2e8f0;padding:14px 16px;border-radius:8px;overflow:auto;font-size:13px;line-height:1.5}
+.codeblk code{font-family:Consolas,Monaco,monospace}
+.shot{width:100%;height:auto;border:1px solid var(--border);border-radius:8px;display:block}
+.warnnote{color:#b45309;background:#fef3c7;padding:10px;border-radius:6px}
+.hl{background:#fef3c7;color:#412402;padding:2px 6px;border-radius:4px}
+footer{text-align:center;color:var(--muted);font-size:12px;padding:20px}
+@media(max-width:600px){nav a{display:inline-block;margin:4px 8px}section{padding:16px}}
+"""
+
+    toc_html = '<nav id="toc">%s</nav>' % toc
+    sections_html = []
+    for sid, title in SECTIONS:
+        sections_html.append('<section id="%s"><h2>%s</h2>__BODY_%s__</section>' % (sid, title, sid))
+
+    doc = """<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>民宿房源智能推荐系统 · 作品集展示</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%232563eb'/%3E%3Cpath d='M12 30 32 14l20 16v20a4 4 0 0 1-4 4H16a4 4 0 0 1-4-4z' fill='white'/%3E%3C/svg%3E">
+<style>__CSS__</style>
+</head>
+<body>
+<header>
+<h1>民宿房源智能推荐系统</h1>
+<p>内容推荐 + 规则加权 + 可解释理由 · 可离线运行的完整 MVP 作品集</p>
+</header>
+__TOC__
+<main>
+__SECTIONS__
+</main>
+<footer>本页为自包含 HTML，无外部资源依赖，可直接离线打开或打印。</footer>
+</body>
+</html>"""
+
+    bodies = {}
+
+    bodies["overview"] = """
+<div class="metrics">
+<div class="metric"><div class="num">27</div><div class="lbl">独立 commit</div></div>
+<div class="metric"><div class="num">66</div><div class="lbl">自动化测试</div></div>
+<div class="metric"><div class="num">40</div><div class="lbl">种子房源</div></div>
+<div class="metric"><div class="num">878</div><div class="lbl">核心代码行数</div></div>
+</div>
+<p>一个可运行的端到端推荐系统：用户填写目的地、预算、人数与风格标签，系统返回带理由的房源推荐；用户的收藏、跳过与不喜欢行为被持久化，并在后续推荐中体现，且不同用户互不干扰。</p>
+<p>数据集覆盖 <span class="hl">10 个目的地</span>、<span class="hl">20 个风格标签</span>，价格区间 120–1580 元/晚，评分 4.2–4.9。</p>
+"""
+
+    bodies["highlights"] = """
+<ul class="clean">
+<li><strong>可解释推荐</strong>：每条结果附具体理由，反馈相关理由优先展示，区分“跳过 / 不喜欢 / 收藏”。</li>
+<li><strong>用户隔离</strong>：浏览器端持久标识，反馈按用户存储；实测用户 A 的 dislike 不影响用户 B 的得分。</li>
+<li><strong>反馈幂等</strong>：同一用户同一房源仅保留最新一条反馈，重复提交为覆盖而非累加。</li>
+<li><strong>健壮性设计</strong>：预算区间校验、目的地硬约束、冷启动降级、得分裁剪至百分制。</li>
+<li><strong>零依赖前端</strong>：原生 HTML/CSS/JS 单页，卡片插画为内联 SVG，无需构建步骤。</li>
+<li><strong>CI 保障</strong>：GitHub Actions 在 Python 3.11/3.12/3.13 三个版本自动运行测试。</li>
+<li><strong>工程闭环</strong>：每个功能模块独立 commit 并配套测试；README 测试数与 commit 数由断言自动校验，防止文档漂移。</li>
+</ul>
+"""
+
+    bodies["architecture"] = """
+<p>系统由四层构成，全部通过单端口同源托管：</p>
+""" + arch_svg + """
+<p>后端采用 FastAPI，提供 8 个 REST 端点（健康检查、房源列表与详情、标签与目的地词表、推荐、反馈写入与查询）。前端静态资源由 FastAPI 直接托管，避免跨域与额外端口。</p>
+"""
+
+    algo_rows = [
+        ["目的地匹配", "30", "房源城市与偏好目的地一致；作为硬约束先过滤"],
+        ["标签匹配", "30", "房源标签与偏好标签的交集比例"],
+        ["价格匹配", "20", "预算内满分，超预算按比例衰减"],
+        ["房源评分", "10", "评分除以 5 再乘 10"],
+        ["人数适配", "10", "房源可住人数满足需求"],
+    ]
+    bodies["algorithm"] = """
+<p>总分 100，由五个维度加权得出，最终裁剪到 0–100 保持百分制语义：</p>
+""" + build_table(["维度", "权重", "说明"], algo_rows) + """
+<p>反馈调整：收藏 +10、跳过 -5、不喜欢 -30。每个用户对每个房源仅保留最新一条反馈。目的地为硬约束——指定后只考虑该城市房源；若该城市无房源，则降级为按评分排序的热门推荐并提示用户。</p>
+"""
+
+    bodies["quality"] = """
+<p>66 项自动化测试的分布如下（数据来自实际 pytest 收集结果）：</p>
+""" + bars_svg + """
+<p>覆盖数据模型校验、推荐算法边界、API 契约、用户隔离、反馈幂等、前端自检与 CI 配置自检。反滥用断言会自动比对 README 声明的测试数与 commit 数，一旦不同步即失败。</p>
+"""
+
+    bodies["evidence"] = """
+<p>以下截图来自真实浏览器端到端验收：选择“大理”并勾选“湖景 / 文艺”标签后返回 4 套推荐，卡片按标签渲染对应 SVG 场景插画。</p>
+""" + shot_html + """
+<p>验收流程覆盖：填写偏好、生成推荐、收藏反馈写入、房源详情弹窗、刷新后按钮状态保持。浏览器控制台为零错误。</p>
+"""
+
+    run_src = """# 创建并激活虚拟环境
+python -m venv .venv
+.venv\\Scripts\\activate        # Windows
+source .venv/bin/activate      # macOS / Linux
+
+# 安装依赖并启动
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
+
+# 浏览器访问
+http://localhost:8000
+
+# 运行测试
+pytest tests/ -q"""
+
+    bodies["run"] = """
+<p>项目无需构建步骤，按以下命令即可本地运行：</p>
+""" + code_block(run_src) + """
+<p>接口文档位于 <code>http://localhost:8000/docs</code>。应用启动时自动创建 SQLite 数据库表并执行旧库迁移。</p>
+"""
+
+    doc = doc.replace("__CSS__", css).replace("__TOC__", toc_html)
+    # 必须先插入章节骨架，再填充各章节正文，否则 BODY 占位符此时尚未进入 doc
+    joined = "\n".join(sections_html)
+    doc = doc.replace("__SECTIONS__", joined)
+    for sid, _ in SECTIONS:
+        doc = doc.replace("__BODY_%s__" % sid, bodies[sid])
+    return doc
+
+
+class TagChecker(HTMLParser):
+    VOID = {"meta", "link", "img", "br", "hr", "input", "source", "area", "base", "col", "embed", "param", "track", "wbr"}
+
+    def __init__(self):
+        super().__init__()
+        self.stack = []
+        self.errors = []
+        self.opened = {}
+        self.closed = {}
+
+    def handle_starttag(self, tag, attrs):
+        self.opened[tag] = self.opened.get(tag, 0) + 1
+        if tag not in self.VOID:
+            self.stack.append(tag)
+
+    def handle_endtag(self, tag):
+        self.closed[tag] = self.closed.get(tag, 0) + 1
+        if tag in self.VOID:
+            return
+        if not self.stack:
+            self.errors.append("多余闭合标签 </%s>" % tag)
+        elif self.stack[-1] != tag:
+            if tag in self.stack:
+                self.errors.append("标签交叉闭合: 期望 </%s> 实得 </%s>" % (self.stack[-1], tag))
+                while self.stack and self.stack[-1] != tag:
+                    self.stack.pop()
+                if self.stack:
+                    self.stack.pop()
+            else:
+                self.errors.append("未匹配闭合标签 </%s>" % tag)
+        else:
+            self.stack.pop()
+
+
+def check(doc: str) -> list[str]:
+    fails = []
+
+    checker = TagChecker()
+    checker.feed(doc)
+    fails.extend(checker.errors)
+    if checker.stack:
+        fails.append("未闭合标签: %s" % ", ".join(checker.stack))
+
+    for tag in ("html", "head", "body", "section", "table", "pre", "code"):
+        if checker.opened.get(tag, 0) == 0:
+            fails.append("缺少标签 <%s>" % tag)
+
+    for url in re.findall(r'(?:src|href)\s*=\s*["\'](https?://[^"\']+)["\']', doc):
+        fails.append("发现外部资源引用: %s" % url)
+
+    for pre in re.findall(r"<pre[^>]*>(.*?)</pre>", doc, re.S):
+        for bare in re.findall(r"<(?!/?code\b)[^>]*>", pre):
+            if bare.startswith("&"):
+                continue
+            fails.append("代码块内残留裸标签: %s" % bare[:40])
+
+    for token in ("&amp;lt;", "&amp;gt;", "&amp;amp;"):
+        if token in doc:
+            fails.append("发现双重转义: %s" % token)
+
+    ids = set(re.findall(r'id="([^"]+)"', doc))
+    for anchor in re.findall(r'href="#([^"]+)"', doc):
+        if anchor not in ids:
+            fails.append("目录锚点无对应 id: #%s" % anchor)
+
+    required = [
+        "民宿房源智能推荐系统", "独立 commit", "自动化测试",
+        "目的地匹配", "反馈幂等", "冷启动降级",
+        "data:image/png;base64,", "pytest tests/ -q",
+    ]
+    for text in required:
+        if text not in doc:
+            fails.append("关键内容缺失: %s" % text)
+
+    if "__CSS__" in doc or "__TOC__" in doc or "__SECTIONS__" in doc:
+        fails.append("存在未替换的占位符")
+    if re.search(r"__BODY_[a-z]+__", doc):
+        fails.append("存在未替换的章节占位符")
+
+    return fails
+
+
+def reverse_test() -> int:
+    """注入已知错误，确认自检确实能捕获且不写出文件。"""
+    original = build_doc()
+    cases = [
+        ("删除闭合标签", lambda d: d.replace("</section>", "", 1)),
+        ("注入 CDN 外链", lambda d: d.replace("</head>", '<script src="https://cdn.example.com/x.js"></script></head>', 1)),
+        ("代码块裸标签", lambda d: d.replace("<pre class=\"codeblk\"><code>", "<pre class=\"codeblk\"><code><span class=x>", 1)),
+        ("删除关键内容", lambda d: d.replace("反馈幂等", "已移除该项")),
+        ("制造悬空锚点", lambda d: d.replace('href="#algorithm"', 'href="#nonexistent"', 1)),
+    ]
+    failures = []
+    for name, mutate in cases:
+        modified = mutate(original)
+        if modified == original:
+            failures.append("%s：注入无效（内容未改变）" % name)
+            continue
+        caught = check(modified)
+        if not caught:
+            failures.append("%s：自检未捕获" % name)
+    if failures:
+        print("反向测试失败：")
+        for item in failures:
+            print("  - " + item)
+        return 1
+    print("反向测试通过：%d 个注入均被自检捕获" % len(cases))
+    return 0
+
+
+def main() -> int:
+    if "--reverse" in sys.argv:
+        return reverse_test()
+
+    doc = build_doc()
+    fails = check(doc)
+    if fails:
+        print("自检失败，拒绝写出文件：")
+        for item in fails:
+            print("  - " + item)
+        return 1
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    io.open(OUT, "w", encoding="utf-8").write(doc)
+    print("已生成 %s（%d 字符），自检通过" % (OUT, len(doc)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

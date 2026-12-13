@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from build_portfolio import REPO_URL, SECTIONS, build_doc, check, reverse_test  # noqa: E402
+from build_portfolio import PAGES_URL, REPO_URL, SECTIONS, build_doc, check, reverse_test  # noqa: E402
 
 PORTFOLIO = ROOT / "docs" / "portfolio.html"
 INDEX = ROOT / "docs" / "index.html"
@@ -46,9 +46,10 @@ def test_committed_file_is_current():
 
 
 def test_repo_link_present():
-    """作品集必须提供源码仓库入口，否则无法引导招聘方查看代码。"""
+    """作品集必须提供源码仓库与在线展示入口，否则无法引导招聘方。"""
     doc = PORTFOLIO.read_text(encoding="utf-8")
     assert REPO_URL in doc, "展示页缺少 GitHub 仓库地址"
+    assert PAGES_URL in doc, "展示页缺少在线展示地址"
 
 
 def test_checker_catches_injected_errors():

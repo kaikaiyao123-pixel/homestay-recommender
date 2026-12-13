@@ -24,6 +24,7 @@ README = ROOT / "README.md"
 REPO_OWNER = "kaikaiyao123-pixel"
 REPO_NAME = "homestay-recommender"
 REPO_URL = "https://github.com/%s/%s" % (REPO_OWNER, REPO_NAME)
+PAGES_URL = "https://%s.github.io/%s/" % (REPO_OWNER, REPO_NAME)
 
 
 def live_metrics() -> dict:
@@ -206,7 +207,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:20px}
 <header>
 <h1>民宿房源智能推荐系统</h1>
 <p>内容推荐 + 规则加权 + 可解释理由 · 可离线运行的完整 MVP 作品集</p>
-<p class="repo">源码仓库：<code>__REPO_URL__</code>　·　CI：GitHub Actions 三版本全绿 ✓</p>
+<p class="repo">源码仓库：<code>__REPO_URL__</code>　·　在线展示：<code>__PAGES_URL__</code></p>
 </header>
 __TOC__
 <main>
@@ -294,7 +295,7 @@ pytest tests/ -q"""
 """
 
     doc = doc.replace("__CSS__", css).replace("__TOC__", toc_html)
-    doc = doc.replace("__REPO_URL__", REPO_URL)
+    doc = doc.replace("__REPO_URL__", REPO_URL).replace("__PAGES_URL__", PAGES_URL)
     # 必须先插入章节骨架，再填充各章节正文，否则 BODY 占位符此时尚未进入 doc
     joined = "\n".join(sections_html)
     doc = doc.replace("__SECTIONS__", joined)
@@ -374,6 +375,7 @@ def check(doc: str) -> list[str]:
         "目的地匹配", "反馈幂等", "冷启动降级",
         "data:image/png;base64,", "pytest tests/ -q",
         REPO_URL,  # 仓库入口不可缺失，否则作品集无法引导到源码
+        PAGES_URL,  # 在线展示入口不可缺失
     ]
     for text in required:
         if text not in doc:
@@ -383,7 +385,7 @@ def check(doc: str) -> list[str]:
         fails.append("存在未替换的占位符")
     if re.search(r"__BODY_[a-z]+__", doc):
         fails.append("存在未替换的章节占位符")
-    if re.search(r"__N_TESTS__|__N_COMMITS__|__REPO_URL__", doc):
+    if re.search(r"__N_TESTS__|__N_COMMITS__|__REPO_URL__|__PAGES_URL__", doc):
         fails.append("存在未替换的动态指标占位符")
 
     return fails
@@ -398,6 +400,7 @@ def reverse_test() -> int:
         ("代码块裸标签", lambda d: d.replace("<pre class=\"codeblk\"><code>", "<pre class=\"codeblk\"><code><span class=x>", 1)),
         ("删除关键内容", lambda d: d.replace("反馈幂等", "已移除该项")),
         ("删除仓库入口", lambda d: d.replace(REPO_URL, "REMOVED")),
+        ("删除在线入口", lambda d: d.replace(PAGES_URL, "REMOVED")),
         ("制造悬空锚点", lambda d: d.replace('href="#algorithm"', 'href="#nonexistent"', 1)),
     ]
     failures = []

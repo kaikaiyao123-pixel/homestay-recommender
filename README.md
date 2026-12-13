@@ -6,6 +6,8 @@
 
 🔗 **GitHub 仓库**：https://github.com/kaikaiyao123-pixel/homestay-recommender
 
+🌐 **在线作品集**：https://kaikaiyao123-pixel.github.io/homestay-recommender/
+
 ## 功能
 
 - **偏好问卷**：目的地、预算区间、入住人数、风格标签

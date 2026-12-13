@@ -9,12 +9,20 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from build_portfolio import REPO_URL, SECTIONS, build_doc, check, reverse_test  # noqa: E402
 
 PORTFOLIO = ROOT / "docs" / "portfolio.html"
+INDEX = ROOT / "docs" / "index.html"
 PREVIEW = ROOT / "docs" / "portfolio-preview.png"
 
 
 def test_generated_file_exists():
     assert PORTFOLIO.exists(), "docs/portfolio.html 必须存在"
+    assert INDEX.exists(), "docs/index.html 必须存在（GitHub Pages 入口）"
     assert PREVIEW.exists(), "docs/portfolio-preview.png 必须存在"
+
+
+def test_index_matches_portfolio():
+    """GitHub Pages 入口须与作品集主页完全一致，避免两处内容漂移。"""
+    assert INDEX.read_text(encoding="utf-8") == PORTFOLIO.read_text(encoding="utf-8"), \
+        "index.html 与 portfolio.html 内容不一致，请重新运行生成器"
 
 
 def test_checker_passes_on_generated_doc():

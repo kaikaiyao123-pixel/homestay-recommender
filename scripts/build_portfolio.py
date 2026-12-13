@@ -15,6 +15,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "portfolio.html"
+# GitHub Pages 以 docs/ 为发布源，需要 index.html 作为入口；内容与 portfolio.html 完全一致。
+INDEX = ROOT / "docs" / "index.html"
 SHOT = ROOT / "docs" / "e2e-verified.png"
 README = ROOT / "README.md"
 
@@ -429,7 +431,8 @@ def main() -> int:
         return 1
     OUT.parent.mkdir(parents=True, exist_ok=True)
     io.open(OUT, "w", encoding="utf-8").write(doc)
-    print("已生成 %s（%d 字符），自检通过" % (OUT, len(doc)))
+    io.open(INDEX, "w", encoding="utf-8").write(doc)
+    print("已生成 %s 与 %s（%d 字符），自检通过" % (OUT, INDEX, len(doc)))
     return 0
 
 

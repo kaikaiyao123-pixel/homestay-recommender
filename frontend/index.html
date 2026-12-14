@@ -64,6 +64,15 @@ button.submit:disabled { opacity: .6; cursor: not-allowed; }
 .modal[hidden] { display: none; }
 .modal-content { background: #fff; border-radius: 12px; padding: 28px; max-width: 520px; width: 100%; position: relative; }
 .modal-content .close { position: absolute; top: 12px; right: 16px; background: none; border: none; font-size: 22px; cursor: pointer; color: var(--muted); }
+.mode-switch { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+button.submit.ai { background: #7c3aed; }
+button.submit.ai:hover { background: #6d28d9; }
+.agent-panel { margin-bottom: 20px; border: 1px solid #ddd6fe; background: #faf5ff; border-radius: 10px; padding: 14px 16px; }
+.agent-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; background: #ede9fe; color: #6d28d9; margin-right: 8px; }
+.agent-step { border-left: 2px solid #c4b5fd; padding: 6px 0 6px 12px; margin: 8px 0; font-size: 12px; }
+.agent-step b { color: #5b21b6; }
+.agent-step .thought { color: #4c1d95; }
+.agent-step .obs { color: #6b7280; font-family: ui-monospace, monospace; font-size: 11px; word-break: break-all; }
 </style>
 </head>
 <body>
@@ -103,11 +112,15 @@ button.submit:disabled { opacity: .6; cursor: not-allowed; }
         <label>偏好标签（可多选）</label>
         <div class="chips" id="tag-chips"></div>
       </div>
-      <button type="submit" class="submit" id="submit-btn">生成推荐</button>
+      <div class="mode-switch">
+        <button type="submit" class="submit" id="submit-btn">规则推荐</button>
+        <button type="button" class="submit ai" id="ai-submit-btn">AI 深度推荐（Agent）</button>
+      </div>
     </form>
   </section>
   <section class="panel" id="results-section" hidden>
     <h2>为你推荐 <span id="result-count"></span></h2>
+    <div class="agent-panel" id="agent-panel" hidden></div>
     <div class="grid" id="results"></div>
   </section>
 </main>
@@ -321,40 +334,72 @@ async function showDetail(id) {
   document.getElementById('modal').hidden = false;
 }
 
-document.getElementById('pref-form').addEventListener('submit', async function (event) {
-  event.preventDefault();
-  const btn = document.getElementById('submit-btn');
+function buildPayload() {
+  return {
+    preference: {
+      destination: document.getElementById('destination').value,
+      budget_min: Number(document.getElementById('budget-min').value) || 0,
+      budget_max: Number(document.getElementById('budget-max').value) || 100000,
+      guests: Number(document.getElementById('guests').value) || 2,
+      tags: Array.from(selectedTags)
+    },
+    limit: 12,
+    client_id: getClientId()
+  };
+}
+
+function renderAgentTrace(data) {
+  const panel = document.getElementById('agent-panel');
+  if (!data || !data.agent_trace) { panel.hidden = true; return; }
+  panel.hidden = false;
+  const labels = { llm: '真实大模型驱动', heuristic: '启发式 Loop（未配置密钥）', fallback: '安全降级到规则推荐' };
+  let html = '<div><span class="agent-badge">' + escapeHtml(labels[data.mode] || data.mode) + '</span>' +
+    '模型：' + escapeHtml(data.model || '-') + ' · 轮数：' + (data.rounds || 0) + '</div>';
+  data.agent_trace.forEach(function (step) {
+    const obs = step.observation ? JSON.stringify(step.observation).slice(0, 180) : '';
+    html += '<div class="agent-step"><b>第 ' + (step.round || 1) + ' 轮 · ' + escapeHtml(step.type) +
+      (step.tool ? ' · ' + escapeHtml(step.tool) : '') + '</b>' +
+      '<div class="thought">' + escapeHtml(step.thought || '') + '</div>' +
+      (obs ? '<div class="obs">' + escapeHtml(obs) + '</div>' : '') + '</div>';
+  });
+  panel.innerHTML = html;
+}
+
+async function runRecommend(useAgent) {
+  const btn = document.getElementById(useAgent ? 'ai-submit-btn' : 'submit-btn');
+  const other = document.getElementById(useAgent ? 'submit-btn' : 'ai-submit-btn');
   btn.disabled = true;
-  btn.textContent = '推荐中...';
+  other.disabled = true;
+  btn.textContent = useAgent ? 'Agent 思考中...' : '推荐中...';
   try {
-    const payload = {
-      preference: {
-        destination: document.getElementById('destination').value,
-        budget_min: Number(document.getElementById('budget-min').value) || 0,
-        budget_max: Number(document.getElementById('budget-max').value) || 100000,
-        guests: Number(document.getElementById('guests').value) || 2,
-        tags: Array.from(selectedTags)
-      },
-      limit: 12,
-      client_id: getClientId()
-    };
-    const resp = await fetch('/api/recommend', {
+    const resp = await fetch(useAgent ? '/api/recommend-agent' : '/api/recommend', {
       method: 'POST',
       headers: Object.assign({ 'Content-Type': 'application/json' }, authHeaders()),
-      body: JSON.stringify(payload)
+      body: JSON.stringify(buildPayload())
     });
     if (!resp.ok) throw new Error('请求失败');
-    const items = await resp.json();
+    const data = await resp.json();
+    const items = useAgent ? data.recommendations : data;
     userFeedback = await loadUserFeedback();
     document.getElementById('result-count').textContent = '（' + items.length + ' 套）';
     renderResults(items);
+    renderAgentTrace(useAgent ? data : null);
     document.getElementById('results-section').hidden = false;
   } catch (err) {
     alert('推荐失败：' + err.message);
   } finally {
     btn.disabled = false;
-    btn.textContent = '生成推荐';
+    other.disabled = false;
+    btn.textContent = useAgent ? 'AI 深度推荐（Agent）' : '规则推荐';
   }
+}
+
+document.getElementById('pref-form').addEventListener('submit', function (event) {
+  event.preventDefault();
+  runRecommend(false);
+});
+document.getElementById('ai-submit-btn').addEventListener('click', function () {
+  runRecommend(true);
 });
 
 document.getElementById('modal-close').addEventListener('click', function () {

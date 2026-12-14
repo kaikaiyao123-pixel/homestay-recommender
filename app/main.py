@@ -9,10 +9,12 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app import auth
+from app.agent import AgentRecommendation, run_agent
 from app.database import (
     create_user,
     get_user_by_name,
     init_db,
+    load_all_feedback,
     load_feedback,
     migrate_guest_feedback,
     save_feedback,
@@ -170,6 +172,46 @@ def post_recommend(request: Request, payload: RecommendRequest):
         limit=payload.limit,
         feedback=load_feedback(client_id),
     )
+
+
+@app.post("/api/recommend-agent", response_model=AgentRecommendation)
+def post_recommend_agent(request: Request, payload: RecommendRequest):
+    """大模型 Agent loop 推荐：思考→工具→观察→再决策，返回完整决策轨迹。
+
+    未配置 LLM_API_KEY 时由启发式策略驱动同一循环（mode=heuristic）；
+    模型调用或输出异常时安全降级到规则推荐（mode=fallback），不返回 500。
+    """
+    client_id = resolve_client_id(request, payload.client_id)
+    try:
+        return run_agent(
+            pref=payload.preference,
+            listings=load_listings(),
+            feedback=load_feedback(client_id),
+            limit=payload.limit,
+            all_feedback=load_all_feedback(),
+        )
+    except Exception as exc:  # 兜底：任何意外都不影响推荐可用性
+        return AgentRecommendation(
+            recommendations=recommend(
+                pref=payload.preference,
+                listings=load_listings(),
+                limit=payload.limit,
+                feedback=load_feedback(client_id),
+            ),
+            agent_trace=[
+                {
+                    "round": 0,
+                    "type": "error",
+                    "thought": "Agent 异常，已降级到规则推荐",
+                    "error": str(exc)[:200],
+                }
+            ],
+            llm_used=False,
+            mode="fallback",
+            model="none",
+            rounds=0,
+            fallback=True,
+        )
 
 
 @app.post("/api/feedback")

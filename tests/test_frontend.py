@@ -81,6 +81,19 @@ def test_auth_ui_present():
     assert "'/api/' + authMode" in html, "认证请求端点应随登录/注册模式切换"
 
 
+def test_agent_mode_present():
+    """AI 深度推荐入口、端点与决策轨迹展示区必须存在。"""
+    html = INDEX.read_text(encoding="utf-8")
+    for marker in [
+        "ai-submit-btn",
+        "/api/recommend-agent",
+        "agent-panel",
+        "renderAgentTrace",
+        "agent_trace",
+    ]:
+        assert marker in html, f"缺少 Agent 模式元素: {marker}"
+
+
 def test_svg_illustrations_inline():
     """房源插画必须内联 SVG，覆盖多种场景，保持零外部依赖。"""
     html = INDEX.read_text(encoding="utf-8")

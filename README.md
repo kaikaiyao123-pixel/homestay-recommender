@@ -18,6 +18,7 @@
 - **登录注册**：用户名密码注册/登录，JWT（HS256）凭证；身份由服务端从 token 解析，**不再信任请求体的 client_id**，杜绝冒充
 - **游客迁移**：注册/登录时把游客期的反馈自动迁移到账号，进度不丢失
 - **可插拔模型层**：Ranker 协议 + ItemCF 协同过滤，模型分与规则分融合；无模型时行为不变
+- **大模型 Agent Loop**：思考 → 工具调用 → 观察 → 再决策，真实调用 OpenAI-compatible 大模型；返回可审计的逐轮轨迹，无密钥时自动降级为确定性启发式 Loop
 - **反馈幂等**：同一用户对同一房源的反馈以最新一次为准（覆盖而非累加），刷新页面后按钮状态保持一致
 - **输入校验**：拒绝矛盾的预算区间（最低价 > 最高价）
 - **冷启动降级**：目的地无匹配房源时推荐热门房源并提示，不返回空白结果
@@ -28,7 +29,7 @@
 - 后端：Python 3.13 + FastAPI + SQLite + PyJWT
 - 前端：原生 HTML/CSS/JS 单页（零构建、零外部依赖）
 - 认证：JWT（HS256）+ pbkdf2_hmac 加盐哈希（200000 轮）+ 恒定时间比较
-- 测试：pytest + FastAPI TestClient（109 项，含 CI 配置自检）
+- 测试：pytest + FastAPI TestClient（131 项，含 CI 配置自检）
 - CI：GitHub Actions，push/PR 时在 Python 3.11/3.12/3.13 三个版本自动跑测试
 
 ## 启动
@@ -54,7 +55,7 @@ http://localhost:8000
 pytest tests/ -q
 ```
 
-当前共 109 项测试，覆盖数据模型、推荐算法、API 接口、用户隔离、反馈幂等性、输入校验、冷启动降级、JWT 认证、游客迁移、模型层、前端自检、CI 配置自检、作品集交付物自检。
+当前共 131 项测试，覆盖数据模型、推荐算法、API 接口、用户隔离、反馈幂等性、输入校验、冷启动降级、JWT 认证、游客迁移、模型层、大模型客户端、Agent Loop、前端自检、CI 配置自检、作品集交付物自检。
 
 ## API 一览
 
@@ -69,10 +70,34 @@ pytest tests/ -q
 | POST | `/api/login` | 登录并签发 JWT |
 | GET | `/api/me` | 查看当前登录身份 |
 | POST | `/api/recommend` | 获取推荐（带 `Authorization: Bearer <token>` 时身份以 token 为准） |
+| POST | `/api/recommend-agent` | 大模型 Agent Loop 推荐，返回 `recommendations` + `agent_trace` + `mode`/`llm_used`/`rounds`/`fallback` |
 | POST | `/api/feedback` | 记录反馈（身份以 token 为准） |
 | GET | `/api/feedback` | 查看反馈（带 token 查当前用户，否则按 `client_id`） |
 
 JWT 密钥取环境变量 `JWT_SECRET`；未设置时使用开发默认值（本地可离线运行），**生产环境务必设置强随机密钥**。
+
+## 大模型 Agent Loop（可选）
+
+`/api/recommend-agent` 是真正的 Agent 循环：**思考 → 调用工具 → 观察结果 → 再决策 → 输出排序**，前端「AI 深度推荐」按钮会展示每一轮的轨迹。
+
+可用工具：`search_listings`（检索候选房源）、`get_user_feedback`（读取历史反馈）、`rerank_with_itemcf`（协同过滤重排）。响应中的 `agent_trace` 逐轮记录思考、工具名、参数与观察结果。
+
+配置任意 OpenAI-compatible 服务即可**真实调用大模型**（用标准库发 `POST /chat/completions`，无 SDK 依赖）：
+
+| 环境变量 | 说明 | 默认值 |
+|---------|------|--------|
+| `LLM_API_KEY` | API 密钥；**未设置时不会联网** | 空 |
+| `LLM_BASE_URL` | 兼容端点 | `https://api.openai.com/v1` |
+| `LLM_MODEL` | 模型名 | `gpt-4o-mini` |
+| `LLM_TIMEOUT` | 单次请求超时（秒） | `20` |
+
+```bash
+export LLM_API_KEY="sk-..."
+export LLM_BASE_URL="https://api.deepseek.com/v1"   # 示例：DeepSeek，也可换成通义/Moonshot/OpenAI 等
+export LLM_MODEL="deepseek-chat"
+```
+
+未配置密钥时，自动改用确定性启发式策略驱动**同一套循环**（`mode=heuristic`），离线也能完整演示工具调用与轨迹。模型输出非法 JSON、工具名不存在或调用异常时安全降级到规则推荐（`mode=fallback`），接口始终返回 200。模型给出的房源 id 会做存在性校验，编造的 id 不会进入结果。循环轮数有硬上限，不会失控。
 
 ## 推荐算法
 
@@ -95,11 +120,12 @@ JWT 密钥取环境变量 `JWT_SECRET`；未设置时使用开发默认值（本
 
 ## MVP 范围之外
 
-预订与支付、即时通讯、地图找房、深度学习模型、多端 App、用户注册登录（当前为游客模式）。
+预订与支付、即时通讯、地图找房、多端 App、向量检索 / RAG（当前为规则 + ItemCF + Agent 工具调用）。
 
 ## 项目亮点（作品集）
 
-- **完整的工程闭环**：每个功能模块独立 commit + 配套测试，共 35 个 commit，109 项测试全绿
+- **完整的工程闭环**：每个功能模块独立 commit + 配套测试，共 36 个 commit，131 项测试全绿
+- **可审计的 AI 决策**：Agent loop 逐轮记录思考与工具观察，真实大模型与离线降级两条路径共用同一套循环，异常一律降级不 500
 - **可解释推荐**：每条推荐附具体理由，并优先展示反馈相关的降权/加权原因
 - **健壮性设计**：用户隔离、反馈幂等、预算校验、冷启动降级，覆盖真实边界场景
 - **零外部依赖前端**：原生单页 + 内联 SVG 插画，离线可用，无需构建步骤

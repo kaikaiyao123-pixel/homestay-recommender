@@ -55,10 +55,30 @@ def test_client_id_generated_and_reused():
 
 
 def test_client_id_sent_in_requests():
-    """推荐与反馈请求都必须携带 client_id。"""
+    """推荐与反馈请求都必须携带 client_id（认证请求可额外携带用于迁移）。"""
     html = INDEX.read_text(encoding="utf-8")
-    assert html.count("client_id: getClientId()") == 2, \
-        "推荐与反馈两处请求都应携带 client_id"
+    assert html.count("client_id: getClientId()") >= 2, \
+        "推荐与反馈请求都应携带 client_id"
+
+
+def test_jwt_token_sent_in_requests():
+    """登录后的请求必须携带 Authorization 头，否则服务端无法识别身份。"""
+    html = INDEX.read_text(encoding="utf-8")
+    assert "homestay_token" in html, "缺少 token 持久化键"
+    assert "authHeaders" in html, "缺少构造认证请求头的函数"
+    assert "Bearer " in html, "Authorization 头必须使用 Bearer 方案"
+    # 推荐、反馈、历史反馈三处都应带上认证头
+    assert html.count("authHeaders()") >= 3, \
+        "推荐与反馈相关请求都应携带认证头"
+
+
+def test_auth_ui_present():
+    """登录注册入口与表单必须存在。"""
+    html = INDEX.read_text(encoding="utf-8")
+    for marker in ["login-open", "register-open", "logout-btn", "auth-form", "auth-modal", "authHeaders"]:
+        assert marker in html, f"缺少认证 UI 元素: {marker}"
+    # 登录注册共用动态端点 /api/ + authMode（login/register）
+    assert "'/api/' + authMode" in html, "认证请求端点应随登录/注册模式切换"
 
 
 def test_svg_illustrations_inline():

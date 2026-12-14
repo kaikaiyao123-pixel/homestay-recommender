@@ -3,12 +3,21 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app.database import init_db, load_feedback, save_feedback
+from app import auth
+from app.database import (
+    create_user,
+    get_user_by_name,
+    init_db,
+    load_feedback,
+    migrate_guest_feedback,
+    save_feedback,
+    user_exists,
+)
 from app.models import Feedback, Listing, UserPreference
 from app.recommender import Recommendation, recommend
 from app.seed import DESTINATIONS, TAGS, get_listing_by_id, load_listings
@@ -33,7 +42,45 @@ app.add_middleware(
 class RecommendRequest(BaseModel):
     preference: UserPreference
     limit: int = Field(default=10, ge=1, le=40)
-    client_id: str = Field(default="anonymous", description="用户标识")
+    client_id: str = Field(default="anonymous", description="游客标识，登录后由 token 决定")
+
+
+class RegisterRequest(BaseModel):
+    username: str = Field(min_length=3, max_length=32)
+    password: str = Field(min_length=6, max_length=128)
+    guest_client_id: str = Field(default="", description="游客标识，用于迁移历史反馈")
+
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+    guest_client_id: str = Field(default="")
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user_id: int
+    migrated: int = 0
+
+
+def resolve_client_id(request: Request, body_client_id: str) -> str:
+    """从请求头解析身份；无 token 时回退游客标识（向后兼容）。
+
+    有 Authorization 头但无效时明确拒绝 401，避免伪造 token 静默降级。
+    """
+    header = request.headers.get("Authorization", "")
+    if not header:
+        return body_client_id or "anonymous"
+    if not header.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="认证格式错误")
+    try:
+        uid = auth.decode_token(header[len("Bearer "):].strip())
+    except Exception:
+        raise HTTPException(status_code=401, detail="凭证无效或已过期")
+    if not user_exists(uid):
+        raise HTTPException(status_code=401, detail="用户不存在")
+    return auth.client_id_for_user(uid)
 
 
 @app.get("/api/health")
@@ -71,30 +118,77 @@ def get_destinations():
     return {"destinations": DESTINATIONS}
 
 
+@app.post("/api/register", response_model=TokenResponse)
+def register(payload: RegisterRequest):
+    """注册并登录：创建用户、迁移游客反馈、签发 JWT。"""
+    uid = create_user(payload.username, auth.hash_password(payload.password))
+    if uid is None:
+        raise HTTPException(status_code=409, detail="用户名已存在")
+    migrated = 0
+    if payload.guest_client_id:
+        migrated = migrate_guest_feedback(payload.guest_client_id, uid)
+    return TokenResponse(
+        access_token=auth.issue_token(uid), user_id=uid, migrated=migrated
+    )
+
+
+@app.post("/api/login", response_model=TokenResponse)
+def login(payload: LoginRequest):
+    """校验密码、迁移游客反馈、签发 JWT；失败统一返回 401。"""
+    row = get_user_by_name(payload.username)
+    if row is None or not auth.verify_password(payload.password, row[1]):
+        raise HTTPException(status_code=401, detail="用户名或密码错误")
+    uid = row[0]
+    migrated = 0
+    if payload.guest_client_id:
+        migrated = migrate_guest_feedback(payload.guest_client_id, uid)
+    return TokenResponse(
+        access_token=auth.issue_token(uid), user_id=uid, migrated=migrated
+    )
+
+
+@app.get("/api/me")
+def me(request: Request):
+    """返回当前 token 对应的身份（前端恢复登录态用）。"""
+    client_id = resolve_client_id(request, "")
+    if client_id == "anonymous":
+        raise HTTPException(status_code=401, detail="未登录")
+    return {"client_id": client_id, "user_id": int(client_id[2:])}
+
+
 @app.post("/api/recommend", response_model=list[Recommendation])
-def post_recommend(request: RecommendRequest):
-    """根据偏好返回推荐，仅叠加当前用户的历史反馈。"""
+def post_recommend(request: Request, payload: RecommendRequest):
+    """根据偏好返回推荐，仅叠加当前身份的历史反馈。
+
+    带有效 token 时身份由 token 决定（请求体 client_id 被忽略）；
+    不带 token 时回退游客标识，保持向后兼容。
+    """
+    client_id = resolve_client_id(request, payload.client_id)
     return recommend(
-        pref=request.preference,
+        pref=payload.preference,
         listings=load_listings(),
-        limit=request.limit,
-        feedback=load_feedback(request.client_id),
+        limit=payload.limit,
+        feedback=load_feedback(client_id),
     )
 
 
 @app.post("/api/feedback")
-def post_feedback(feedback: Feedback):
-    """记录用户反馈。"""
+def post_feedback(request: Request, feedback: Feedback):
+    """记录反馈；身份以 token 为准，未登录才用请求体 client_id。"""
     if not Feedback.is_valid_action(feedback.action):
         raise HTTPException(status_code=400, detail="无效的反馈类型")
+    feedback.client_id = resolve_client_id(request, feedback.client_id)
     save_feedback(feedback)
-    return {"status": "ok", "listing_id": feedback.listing_id, "action": feedback.action}
+    return {
+        "status": "ok", "listing_id": feedback.listing_id,
+        "action": feedback.action, "client_id": feedback.client_id,
+    }
 
 
 @app.get("/api/feedback", response_model=list[Feedback])
-def list_feedback(client_id: str = "anonymous"):
-    """查看指定用户的反馈（调试用）。"""
-    return load_feedback(client_id)
+def list_feedback(request: Request, client_id: str = "anonymous"):
+    """查看当前身份的反馈；带 token 时以 token 为准。"""
+    return load_feedback(resolve_client_id(request, client_id))
 
 
 # 静态前端放在最后挂载，避免拦截 API 路由

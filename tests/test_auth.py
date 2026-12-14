@@ -1,0 +1,90 @@
+"""JWT 认证核心与数据库用户操作测试。"""
+
+import time
+
+import jwt as jwt_lib
+import pytest
+
+from app import auth, database
+
+
+def test_password_hash_uses_salt_and_is_not_plaintext():
+    h1 = auth.hash_password("secret123")
+    h2 = auth.hash_password("secret123")
+    assert "secret123" not in h1
+    assert h1 != h2, "相同密码不同盐，哈希应不同"
+    assert ":" in h1
+
+
+def test_verify_password_correct_and_wrong():
+    stored = auth.hash_password("correct-horse")
+    assert auth.verify_password("correct-horse", stored)
+    assert not auth.verify_password("wrong", stored)
+    assert not auth.verify_password("correct-horse", "malformed")
+
+
+def test_token_roundtrip():
+    token = auth.issue_token(42)
+    assert auth.decode_token(token) == 42
+
+
+def test_forged_token_rejected():
+    forged = jwt_lib.encode(
+        {"uid": 1}, "a-completely-different-key-32bytes-long", algorithm="HS256"
+    )
+    with pytest.raises(jwt_lib.InvalidTokenError):
+        auth.decode_token(forged)
+
+
+def test_expired_token_rejected():
+    token = jwt_lib.encode(
+        {"uid": 1, "exp": int(time.time()) - 10}, auth.SECRET, algorithm="HS256"
+    )
+    with pytest.raises(jwt_lib.InvalidTokenError):
+        auth.decode_token(token)
+
+
+def test_client_id_mapping():
+    assert auth.client_id_for_user(7) == "u_7"
+
+
+def test_create_user_and_duplicate(tmp_path, monkeypatch):
+    monkeypatch.setattr(database, "DB_PATH", tmp_path / "auth.db")
+    uid = database.create_user("alice", auth.hash_password("pw"))
+    assert uid is not None and uid > 0
+    assert database.create_user("alice", "x") is None, "用户名必须唯一"
+    row = database.get_user_by_name("alice")
+    assert row is not None and row[0] == uid
+    assert database.get_user_by_name("nobody") is None
+    assert database.user_exists(uid)
+
+
+def test_migrate_guest_feedback(tmp_path, monkeypatch):
+    monkeypatch.setattr(database, "DB_PATH", tmp_path / "migrate.db")
+    uid = database.create_user("bob", auth.hash_password("pw"))
+    database.save_feedback(database.Feedback(
+        listing_id=1, action="favorite", client_id="guest-abc"
+    ))
+    database.save_feedback(database.Feedback(
+        listing_id=2, action="skip", client_id="guest-abc"
+    ))
+    moved = database.migrate_guest_feedback("guest-abc", uid)
+    assert moved == 2
+    assert database.load_feedback("guest-abc") == []
+    assert len(database.load_feedback(f"u_{uid}")) == 2
+
+
+def test_migrate_deduplicates_existing(tmp_path, monkeypatch):
+    """迁移时若用户已有同房源反馈，去重且保持幂等唯一约束。"""
+    monkeypatch.setattr(database, "DB_PATH", tmp_path / "dedup.db")
+    uid = database.create_user("carol", auth.hash_password("pw"))
+    database.save_feedback(database.Feedback(
+        listing_id=1, action="favorite", client_id="guest-x"
+    ))
+    database.save_feedback(database.Feedback(
+        listing_id=1, action="dislike", client_id=f"u_{uid}"
+    ))
+    database.migrate_guest_feedback("guest-x", uid)
+    rows = database.load_feedback(f"u_{uid}")
+    assert len(rows) == 1
+    assert rows[0].action == "dislike", "以用户已有反馈为准，不被游客覆盖"

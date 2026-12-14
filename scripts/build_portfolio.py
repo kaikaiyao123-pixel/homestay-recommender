@@ -41,7 +41,34 @@ def live_metrics() -> dict:
         ).strip())
     except Exception:
         commits = 0
-    return {"tests": test_count, "commits": commits}
+    loc = sum(
+        len(path.read_text(encoding="utf-8").splitlines())
+        for path in (ROOT / "app").glob("*.py")
+    )
+    return {"tests": test_count, "commits": commits, "loc": loc}
+
+
+def test_distribution() -> list[tuple[str, int]]:
+    """按类别从测试文件统计数量，避免作品集图表数据漂移。"""
+    groups = {
+        "推荐算法": ["test_recommender.py"],
+        "API 接口": ["test_api.py"],
+        "认证与隔离": ["test_auth.py", "test_auth_api.py", "test_user_isolation.py"],
+        "Agent 与 LLM": ["test_agent.py", "test_agent_api.py", "test_llm.py"],
+        "模型层": ["test_item_cf.py", "test_ranking.py"],
+        "前端自检": ["test_frontend.py"],
+        "数据模型": ["test_models.py"],
+        "CI 与交付": ["test_ci.py", "test_portfolio.py"],
+    }
+    result = []
+    for label, files in groups.items():
+        total = 0
+        for name in files:
+            path = ROOT / "tests" / name
+            if path.exists():
+                total += len(re.findall(r"^def test_", path.read_text(encoding="utf-8"), re.M))
+        result.append((label, total))
+    return result
 
 SECTIONS = [
     ("overview", "项目概览"),
@@ -80,6 +107,7 @@ def build_doc() -> str:
     metrics = live_metrics()
     n_tests = metrics["tests"] or 71
     n_commits = metrics["commits"] or 29
+    n_loc = metrics["loc"] or 878
     shot_b64 = base64.b64encode(SHOT.read_bytes()).decode("ascii") if SHOT.exists() else ""
     shot_html = (
         '<img class="shot" src="data:image/png;base64,%s" alt="浏览器端到端验收截图">' % shot_b64
@@ -90,25 +118,24 @@ def build_doc() -> str:
         '<a href="#%s">%s</a>' % (sid, title) for sid, title in SECTIONS
     )
 
-    # 测试分布条形图：数据来自真实测试结果
-    test_counts = [
-        ("推荐算法", 17), ("API 接口", 13), ("数据模型", 11),
-        ("前端自检", 10), ("用户隔离", 8), ("CI 配置", 7),
-    ]
+    # 测试分布条形图：数据实时统计自测试文件
+    test_counts = test_distribution()
     max_count = max(c for _, c in test_counts)
+    chart_h = 24 + len(test_counts) * 34
     bars = []
     for i, (name, count) in enumerate(test_counts):
-        y = 20 + i * 34
-        width = int(count / max_count * 360)
+        y = 12 + i * 34
+        width = int(count / max_count * 330)
         bars.append(
             '<text x="8" y="%d" font-size="12" fill="#1f2937">%s</text>'
-            '<rect x="96" y="%d" width="%d" height="18" rx="3" fill="#2563eb"/>'
+            '<rect x="112" y="%d" width="%d" height="18" rx="3" fill="#2563eb"/>'
             '<text x="%d" y="%d" font-size="12" fill="#1d4ed8">%d</text>'
-            % (y + 13, name, y, width, 100 + width, y + 13, count)
+            % (y + 13, name, y, width, 116 + width, y + 13, count)
         )
     bars_svg = (
-        '<svg viewBox="0 0 500 232" xmlns="http://www.w3.org/2000/svg" class="chart">'
-        '<rect width="500" height="232" fill="#f8fafc"/>'
+        '<svg viewBox="0 0 500 %d" xmlns="http://www.w3.org/2000/svg" class="chart">'
+        '<rect width="500" height="%d" fill="#f8fafc"/>'
+        % (chart_h, chart_h)
         + "".join(bars) + "</svg>"
     )
 
@@ -206,7 +233,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:20px}
 <body>
 <header>
 <h1>民宿房源智能推荐系统</h1>
-<p>内容推荐 + 规则加权 + 可解释理由 · 可离线运行的完整 MVP 作品集</p>
+<p>内容推荐 + 规则加权 + 大模型 Agent Loop + 可解释理由 · 可离线运行的完整 MVP 作品集</p>
 <p class="repo">源码仓库：<code>__REPO_URL__</code>　·　在线展示：<code>__PAGES_URL__</code></p>
 </header>
 __TOC__
@@ -224,7 +251,7 @@ __SECTIONS__
 <div class="metric"><div class="num">__N_COMMITS__</div><div class="lbl">独立 commit</div></div>
 <div class="metric"><div class="num">__N_TESTS__</div><div class="lbl">自动化测试</div></div>
 <div class="metric"><div class="num">40</div><div class="lbl">种子房源</div></div>
-<div class="metric"><div class="num">878</div><div class="lbl">核心代码行数</div></div>
+<div class="metric"><div class="num">__N_LOC__</div><div class="lbl">核心代码行数</div></div>
 </div>
 <p>一个可运行的端到端推荐系统：用户填写目的地、预算、人数与风格标签，系统返回带理由的房源推荐；用户的收藏、跳过与不喜欢行为被持久化，并在后续推荐中体现，且不同用户互不干扰。</p>
 <p>数据集覆盖 <span class="hl">10 个目的地</span>、<span class="hl">20 个风格标签</span>，价格区间 120–1580 元/晚，评分 4.2–4.9。</p>
@@ -233,8 +260,10 @@ __SECTIONS__
     bodies["highlights"] = """
 <ul class="clean">
 <li><strong>可解释推荐</strong>：每条结果附具体理由，反馈相关理由优先展示，区分“跳过 / 不喜欢 / 收藏”。</li>
-<li><strong>用户隔离</strong>：浏览器端持久标识，反馈按用户存储；实测用户 A 的 dislike 不影响用户 B 的得分。</li>
+<li><strong>登录注册与用户隔离</strong>：JWT（HS256）凭证，身份由服务端从 token 解析，忽略请求体伪造的 client_id；游客反馈注册后可迁移到账号。</li>
 <li><strong>反馈幂等</strong>：同一用户同一房源仅保留最新一条反馈，重复提交为覆盖而非累加。</li>
+<li><strong>可插拔模型层</strong>：Ranker 协议 + ItemCF 协同过滤，模型分与规则分融合；不注入模型时行为与纯规则版完全一致。</li>
+<li><strong>大模型 Agent Loop</strong>：思考 → 工具调用 → 观察 → 再决策，真实调用 OpenAI-compatible 大模型；逐轮轨迹可审计，无密钥自动降级为确定性循环，异常安全回退规则推荐。</li>
 <li><strong>健壮性设计</strong>：预算区间校验、目的地硬约束、冷启动降级、得分裁剪至百分制。</li>
 <li><strong>零依赖前端</strong>：原生 HTML/CSS/JS 单页，卡片插画为内联 SVG，无需构建步骤。</li>
 <li><strong>CI 保障</strong>：GitHub Actions 在 Python 3.11/3.12/3.13 三个版本自动运行测试。</li>
@@ -245,7 +274,8 @@ __SECTIONS__
     bodies["architecture"] = """
 <p>系统由四层构成，全部通过单端口同源托管：</p>
 """ + arch_svg + """
-<p>后端采用 FastAPI，提供 8 个 REST 端点（健康检查、房源列表与详情、标签与目的地词表、推荐、反馈写入与查询）。前端静态资源由 FastAPI 直接托管，避免跨域与额外端口。</p>
+<p>后端采用 FastAPI，提供 12 个 REST 端点（健康检查、房源列表与详情、标签与目的地词表、注册、登录、当前身份、规则推荐、Agent 推荐、反馈写入与查询）。前端静态资源由 FastAPI 直接托管，避免跨域与额外端口。</p>
+<p>认证层为 JWT + pbkdf2_hmac 加盐哈希；排序层通过 Ranker 协议注入 ItemCF；Agent 层用标准库调用 OpenAI-compatible chat/completions，无密钥或异常时自动降级，保证离线可运行。</p>
 """
 
     algo_rows = [
@@ -259,18 +289,19 @@ __SECTIONS__
 <p>总分 100，由五个维度加权得出，最终裁剪到 0–100 保持百分制语义：</p>
 """ + build_table(["维度", "权重", "说明"], algo_rows) + """
 <p>反馈调整：收藏 +10、跳过 -5、不喜欢 -30。每个用户对每个房源仅保留最新一条反馈。目的地为硬约束——指定后只考虑该城市房源；若该城市无房源，则降级为按评分排序的热门推荐并提示用户。</p>
+<p>模型层与 Agent 层：Ranker 协议把 ItemCF 协同过滤分（0–1）按 25% 权重融入规则总分。Agent Loop 提供三个工具——检索房源、读取历史反馈、ItemCF 重排，由真实大模型（或离线降级策略）决定调用顺序与最终排序，房源 id 经存在性校验，模型编造的 id 不会进入结果。</p>
 """
 
     bodies["quality"] = """
 <p>__N_TESTS__ 项自动化测试的分布如下（数据来自实际 pytest 收集结果）：</p>
 """ + bars_svg + """
-<p>覆盖数据模型校验、推荐算法边界、API 契约、用户隔离、反馈幂等、前端自检与 CI 配置自检。反滥用断言会自动比对 README 声明的测试数与 commit 数，一旦不同步即失败。</p>
+<p>覆盖数据模型校验、推荐算法边界、API 契约、JWT 认证与用户隔离、反馈幂等、模型层、大模型客户端（mock HTTP 验证真实请求结构）、Agent Loop 轮数上限与降级路径、前端自检与 CI 配置自检。反滥用断言会自动比对 README 声明的测试数与 commit 数，一旦不同步即失败。</p>
 """
 
     bodies["evidence"] = """
 <p>以下截图来自真实浏览器端到端验收：选择“大理”并勾选“湖景 / 文艺”标签后返回 4 套推荐，卡片按标签渲染对应 SVG 场景插画。</p>
 """ + shot_html + """
-<p>验收流程覆盖：填写偏好、生成推荐、收藏反馈写入、房源详情弹窗、刷新后按钮状态保持。浏览器控制台为零错误。</p>
+<p>验收流程覆盖：填写偏好、生成推荐、收藏反馈写入、房源详情弹窗、刷新后按钮状态保持。浏览器控制台为零错误。前端另提供「AI 深度推荐」入口：调用 Agent 端点后逐轮展示思考、工具名与观察结果，并标明由真实大模型还是离线启发式策略驱动。</p>
 """
 
     run_src = """# 创建并激活虚拟环境
@@ -286,7 +317,12 @@ uvicorn app.main:app --reload --port 8000
 http://localhost:8000
 
 # 运行测试
-pytest tests/ -q"""
+pytest tests/ -q
+
+# 可选：配置真实大模型（不设置则自动使用离线启发式 Loop）
+export LLM_API_KEY="sk-..."
+export LLM_BASE_URL="https://api.deepseek.com/v1"
+export LLM_MODEL="deepseek-chat"""
 
     bodies["run"] = """
 <p>项目无需构建步骤，按以下命令即可本地运行：</p>
@@ -302,6 +338,7 @@ pytest tests/ -q"""
     for sid, _ in SECTIONS:
         doc = doc.replace("__BODY_%s__" % sid, bodies[sid])
     doc = doc.replace("__N_TESTS__", str(n_tests)).replace("__N_COMMITS__", str(n_commits))
+    doc = doc.replace("__N_LOC__", str(n_loc))
     return doc
 
 
@@ -372,7 +409,7 @@ def check(doc: str) -> list[str]:
 
     required = [
         "民宿房源智能推荐系统", "独立 commit", "自动化测试",
-        "目的地匹配", "反馈幂等", "冷启动降级",
+        "目的地匹配", "反馈幂等", "冷启动降级", "JWT", "Agent Loop",
         "data:image/png;base64,", "pytest tests/ -q",
         REPO_URL,  # 仓库入口不可缺失，否则作品集无法引导到源码
         PAGES_URL,  # 在线展示入口不可缺失
@@ -385,7 +422,7 @@ def check(doc: str) -> list[str]:
         fails.append("存在未替换的占位符")
     if re.search(r"__BODY_[a-z]+__", doc):
         fails.append("存在未替换的章节占位符")
-    if re.search(r"__N_TESTS__|__N_COMMITS__|__REPO_URL__|__PAGES_URL__", doc):
+    if re.search(r"__N_TESTS__|__N_COMMITS__|__N_LOC__|__REPO_URL__|__PAGES_URL__", doc):
         fails.append("存在未替换的动态指标占位符")
 
     return fails
@@ -401,6 +438,7 @@ def reverse_test() -> int:
         ("删除关键内容", lambda d: d.replace("反馈幂等", "已移除该项")),
         ("删除仓库入口", lambda d: d.replace(REPO_URL, "REMOVED")),
         ("删除在线入口", lambda d: d.replace(PAGES_URL, "REMOVED")),
+        ("删除 Agent Loop 内容", lambda d: d.replace("Agent Loop", "已移除该项")),
         ("制造悬空锚点", lambda d: d.replace('href="#algorithm"', 'href="#nonexistent"', 1)),
     ]
     failures = []

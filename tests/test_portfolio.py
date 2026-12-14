@@ -65,6 +65,27 @@ def test_all_sections_present():
         assert title in doc, "缺少章节标题: %s" % title
 
 
+def test_latest_features_present():
+    """作品集必须展示 JWT、Agent Loop 与模型层等最新能力。"""
+    doc = PORTFOLIO.read_text(encoding="utf-8")
+    for marker in ["JWT", "Agent Loop", "LLM_API_KEY", "12 个 REST 端点", "ItemCF"]:
+        assert marker in doc, "作品集缺少最新功能内容: %s" % marker
+
+
+def test_test_count_matches_readme():
+    """作品集展示的测试数必须与 README 声明一致。"""
+    import re
+
+    doc = PORTFOLIO.read_text(encoding="utf-8")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    claimed = re.search(r"当前共 (\d+) 项测试", readme)
+    assert claimed, "README 缺少测试数声明"
+    shown = re.search(r'<div class="num">(\d+)</div><div class="lbl">自动化测试', doc)
+    assert shown, "作品集缺少测试数指标"
+    assert int(shown.group(1)) == int(claimed.group(1)), \
+        "作品集测试数 %s 与 README %s 不一致，请重新生成" % (shown.group(1), claimed.group(1))
+
+
 def test_self_contained():
     """展示页必须零外部依赖，且内嵌验收截图。"""
     import re

@@ -83,6 +83,23 @@ def save_feedback(feedback: Feedback) -> None:
         )
 
 
+def load_all_feedback() -> list[Feedback]:
+    """读取全部用户的反馈（ItemCF 构建物品相似度矩阵需要跨用户数据）。"""
+    init_db()
+    with sqlite3.connect(DB_PATH) as conn:
+        rows = conn.execute(
+            """
+            SELECT listing_id, action, reason, client_id
+            FROM feedback
+            ORDER BY updated_at ASC, id ASC
+            """
+        ).fetchall()
+    return [
+        Feedback(listing_id=r[0], action=r[1], reason=r[2], client_id=r[3])
+        for r in rows
+    ]
+
+
 def load_feedback(client_id: str = DEFAULT_CLIENT_ID) -> list[Feedback]:
     """读取指定用户的反馈（按时间升序，最新在后）。"""
     init_db()

@@ -152,20 +152,20 @@ def build_doc() -> str:
 <rect width="640" height="250" fill="#f8fafc"/>
 <g>
 <rect x="30" y="30" width="160" height="52" rx="8" fill="#e6f1fb" stroke="#185fa5"/>
-<text x="110" y="50" text-anchor="middle" font-size="13" fill="#0c447c">前端单页</text>
-<text x="110" y="68" text-anchor="middle" font-size="11" fill="#185fa5">原生 JS · 内联 SVG</text>
+<text x="110" y="50" text-anchor="middle" font-size="13" fill="#0c447c">前端容器</text>
+<text x="110" y="68" text-anchor="middle" font-size="11" fill="#185fa5">Nginx · 原生 JS</text>
 </g>
 <line x1="190" y1="56" x2="230" y2="56" stroke="#64748b" stroke-width="1.5"/>
 <g>
 <rect x="232" y="30" width="176" height="52" rx="8" fill="#e6f1fb" stroke="#185fa5"/>
 <text x="320" y="50" text-anchor="middle" font-size="13" fill="#0c447c">FastAPI API 层</text>
-<text x="320" y="68" text-anchor="middle" font-size="11" fill="#185fa5">8 个 REST 端点</text>
+<text x="320" y="68" text-anchor="middle" font-size="11" fill="#185fa5">FastAPI · CORS</text>
 </g>
 <line x1="408" y1="56" x2="448" y2="56" stroke="#64748b" stroke-width="1.5"/>
 <g>
 <rect x="450" y="30" width="160" height="52" rx="8" fill="#e1f5ee" stroke="#0f6e56"/>
-<text x="530" y="50" text-anchor="middle" font-size="13" fill="#04342c">SQLite</text>
-<text x="530" y="68" text-anchor="middle" font-size="11" fill="#0f6e56">反馈持久化</text>
+<text x="530" y="50" text-anchor="middle" font-size="13" fill="#04342c">PostgreSQL 16</text>
+<text x="530" y="68" text-anchor="middle" font-size="11" fill="#0f6e56">SQLAlchemy · 持久化</text>
 </g>
 <g>
 <rect x="232" y="130" width="176" height="52" rx="8" fill="#fef3c7" stroke="#ba7517"/>
@@ -185,7 +185,7 @@ def build_doc() -> str:
 <text x="530" y="168" text-anchor="middle" font-size="11" fill="#5f5e5a">__N_TESTS__ 项 · 多版本 Python</text>
 </g>
 <line x1="408" y1="156" x2="450" y2="156" stroke="#64748b" stroke-width="1.5"/>
-<text x="320" y="222" text-anchor="middle" font-size="11" fill="#5f5e5a">单端口同源托管 · 零外部前端依赖 · 可离线运行</text>
+<text x="320" y="222" text-anchor="middle" font-size="11" fill="#5f5e5a">前后端分离 · Docker Compose 一键 · SQLite/PostgreSQL 双后端</text>
 </svg>"""
     arch_svg = arch_svg.replace("__N_TESTS__", str(n_tests))
 
@@ -277,6 +277,8 @@ __SECTIONS__
 <li><strong>并发安全的库存预订</strong>：数据库原子扣减（写锁 + 条件 UPDATE），两人争抢最后一间只有一人成功；多线程测试验证 10 人抢 3 间恰好 3 人成功、绝不超卖。</li>
 <li><strong>大模型智能客服</strong>：悬浮图标发起自然语言对话，客服通过只读工具查询实时房源与余量后给方案；会话按用户隔离、防 Prompt 注入、无密钥离线降级。</li>
 <li><strong>健壮性设计</strong>：预算区间校验、目的地硬约束、冷启动降级、得分裁剪至百分制。</li>
+<li><strong>前后端分离架构</strong>：Nginx 前端 + FastAPI 后端 + PostgreSQL，Docker Compose 一键编排；<code>config.js</code> 动态注入 API 基址，CORS 可配置。</li>
+<li><strong>双后端数据层</strong>：SQLAlchemy Core 统一 SQL，SQLite（本地/测试）与 PostgreSQL（生产）无缝切换，用例全覆盖。</li>
 <li><strong>零依赖前端</strong>：原生 HTML/CSS/JS 单页，卡片插画为内联 SVG，无需构建步骤。</li>
 <li><strong>CI 保障</strong>：GitHub Actions 在 Python 3.11/3.12/3.13 三个版本自动运行测试。</li>
 <li><strong>工程闭环</strong>：每个功能模块独立 commit 并配套测试；README 测试数与 commit 数由断言自动校验，防止文档漂移。</li>
@@ -284,9 +286,9 @@ __SECTIONS__
 """
 
     bodies["architecture"] = """
-<p>系统由四层构成，全部通过单端口同源托管：</p>
+<p>系统前后端分离，由 Docker Compose 一键拉起三个容器：</p>
 """ + arch_svg + """
-<p>后端采用 FastAPI，提供 12 个 REST 端点（健康检查、房源列表与详情、标签与目的地词表、注册、登录、当前身份、规则推荐、Agent 推荐、反馈写入与查询）。前端静态资源由 FastAPI 直接托管，避免跨域与额外端口。</p>
+<p>后端采用 FastAPI 纯 API 模式（<code>SERVE_FRONTEND=0</code>），通过 CORS 允许前端域名跨域调用；前端由独立 Nginx 容器托管，<code>config.js</code> 在容器启动时按环境变量注入后端 API 基址。数据层用 SQLAlchemy Core 抽象：本地与测试用 SQLite 文件，生产用 PostgreSQL 16（命名卷持久化），同一套 SQL 通过 <code>DATABASE_URL</code> 切换。数据库层含 18 个函数，覆盖用户、反馈、库存、预订、客服会话。</p>
 <p>认证层为 JWT + pbkdf2_hmac 加盐哈希；排序层通过 Ranker 协议注入 ItemCF；Agent 层用标准库调用 OpenAI-compatible chat/completions，无密钥或异常时自动降级，保证离线可运行。</p>
 """
 
@@ -302,7 +304,7 @@ __SECTIONS__
 """ + build_table(["维度", "权重", "说明"], algo_rows) + """
 <p>反馈调整：收藏 +10、跳过 -5、不喜欢 -30。每个用户对每个房源仅保留最新一条反馈。目的地为硬约束——指定后只考虑该城市房源；若该城市无房源，则降级为按评分排序的热门推荐并提示用户。</p>
 <p>模型层与 Agent 层：Ranker 协议把 ItemCF 协同过滤分（0–1）按 25% 权重融入规则总分。Agent Loop 提供三个工具——检索房源、读取历史反馈、ItemCF 重排，由真实大模型（或离线降级策略）决定调用顺序与最终排序，房源 id 经存在性校验，模型编造的 id 不会进入结果。</p>
-<p>库存预订：每套房源有剩余房间数，预订用 <code>BEGIN IMMEDIATE</code> 加条件 UPDATE 原子扣减，只有真正扣到 1 行的请求才成功，避免"先查再减"在并发下的超卖。售罄返回 409 并携带最新余量，前端据此刷新。</p>
+<p>库存预订：每套房源有剩余房间数，预订在单事务内用条件 UPDATE 原子扣减（SQLite 加 <code>BEGIN IMMEDIATE</code> 写锁，PostgreSQL 靠行级锁），只有真正扣到 1 行的请求才成功，避免"先查再减"在并发下的超卖。售罄返回 409 并携带最新余量，前端据此刷新。</p>
 <p>智能客服：复用大模型客户端与工具循环，客服可查房源、余量、反馈并给方案，但只读不代订；会话存 SQLite 按用户隔离，用户输入作为数据防注入，无密钥时关键词降级离线可用。</p>
 """
 
@@ -318,7 +320,13 @@ __SECTIONS__
 <p>验收流程覆盖：填写偏好、生成推荐、收藏反馈写入、房源详情弹窗、刷新后按钮状态保持。浏览器控制台为零错误。前端另提供「AI 深度推荐」入口：调用 Agent 端点后逐轮展示思考、工具名与观察结果，并标明由真实大模型还是离线启发式策略驱动。</p>
 """
 
-    run_src = """# 创建并激活虚拟环境
+    run_src = """# 方式 A：Docker Compose 一键（前后端分离 + PostgreSQL）
+cp .env.example .env          # 设置 POSTGRES_PASSWORD / JWT_SECRET
+docker compose up --build -d
+# 前端 http://localhost:8080  后端文档 http://localhost:8000/docs
+
+# 方式 B：本地单端口（SQLite，零配置）
+# 创建并激活虚拟环境
 python -m venv .venv
 .venv\\Scripts\\activate        # Windows
 source .venv/bin/activate      # macOS / Linux
@@ -339,9 +347,9 @@ export LLM_BASE_URL="https://api.deepseek.com/v1"
 export LLM_MODEL="deepseek-chat"""
 
     bodies["run"] = """
-<p>项目无需构建步骤，按以下命令即可本地运行：</p>
+<p>支持两种运行方式：Docker Compose 一键拉起前后端分离全栈；或本地单端口零配置启动。前端无需构建步骤：</p>
 """ + code_block(run_src) + """
-<p>接口文档位于 <code>http://localhost:8000/docs</code>。应用启动时自动创建 SQLite 数据库表并执行旧库迁移。</p>
+<p>接口文档位于 <code>http://localhost:8000/docs</code>。应用启动时自动建表并执行旧库迁移；PostgreSQL 数据保存在命名卷 <code>pgdata</code>，重建容器不丢数据。</p>
 """
 
     doc = doc.replace("__CSS__", css).replace("__TOC__", toc_html)

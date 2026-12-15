@@ -195,7 +195,21 @@ button.submit.ai:hover { background: #6d28d9; }
     <button type="submit" id="chat-send">发送</button>
   </form>
 </div>
+<script src="/config.js"></script>
 <script>
+// API 基址：默认空串（同源，兼容单端口本地启动）；前后端分离时由 config.js 覆盖为后端地址。
+// 通过包裹原生 fetch 自动为 /api/ 相对路径加前缀，所有业务调用无需改动。
+const API_BASE = (typeof window.__API_BASE__ === 'string' ? window.__API_BASE__ : '').replace(/\/$/, '');
+if (API_BASE) {
+  const _nativeFetch = window.fetch.bind(window);
+  window.fetch = function (input, init) {
+    if (typeof input === 'string' && input.indexOf('/api/') === 0) {
+      input = API_BASE + input;
+    }
+    return _nativeFetch(input, init);
+  };
+}
+
 const selectedTags = new Set();
 const ACTION_LABELS = { favorite: '收藏', skip: '跳过', dislike: '不喜欢' };
 let userFeedback = {};

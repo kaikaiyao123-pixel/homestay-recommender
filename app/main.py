@@ -1,5 +1,6 @@
 """民宿推荐系统 API 入口。"""
 
+import os
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -45,9 +46,17 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="民宿房源智能推荐系统", version="0.1.0", lifespan=lifespan)
 
+# 前后端分离：允许的前端来源由 CORS_ORIGINS 配置（逗号分隔）。
+# 未设置时保留 ["*"]，兼容本地单端口启动与开发调试；生产应显式配置具体域名。
+_cors_origins = [
+    origin.strip()
+    for origin in os.getenv("CORS_ORIGINS", "*").split(",")
+    if origin.strip()
+] or ["*"]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -336,6 +345,10 @@ def list_feedback(request: Request, client_id: str = "anonymous"):
     return load_feedback(resolve_client_id(request, client_id))
 
 
-# 静态前端放在最后挂载，避免拦截 API 路由
-frontend_dir = Path(__file__).parent.parent / "frontend"
-app.mount("/", StaticFiles(directory=str(frontend_dir), html=True), name="frontend")
+# 静态前端放在最后挂载，避免拦截 API 路由。
+# 前后端分离模式下设置 SERVE_FRONTEND=0 关闭挂载，后端变为纯 API 服务。
+# 默认挂载以保持本地单端口启动与既有测试兼容。
+if os.getenv("SERVE_FRONTEND", "1") != "0":
+    frontend_dir = Path(__file__).parent.parent / "frontend"
+    if frontend_dir.exists():
+        app.mount("/", StaticFiles(directory=str(frontend_dir), html=True), name="frontend")

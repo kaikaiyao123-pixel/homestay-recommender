@@ -68,7 +68,7 @@ def test_all_sections_present():
 def test_latest_features_present():
     """作品集必须展示 JWT、Agent Loop 与模型层等最新能力。"""
     doc = PORTFOLIO.read_text(encoding="utf-8")
-    for marker in ["JWT", "Agent Loop", "LLM_API_KEY", "12 个 REST 端点", "ItemCF"]:
+    for marker in ["JWT", "Agent Loop", "LLM_API_KEY", "PostgreSQL 16", "ItemCF", "前后端分离", "SQLAlchemy"]:
         assert marker in doc, "作品集缺少最新功能内容: %s" % marker
 
 

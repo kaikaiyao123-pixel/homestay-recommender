@@ -28,3 +28,7 @@ dist/
 # 浏览器验收临时产物
 .playwright-cli/
 result.yaml
+
+# Docker 密钥与本地配置（.env.example 保留入库）
+.env
+*.bak

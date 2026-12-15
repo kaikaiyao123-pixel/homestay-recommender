@@ -134,3 +134,30 @@ def test_feedback_state_synced_from_history():
     assert "/api/feedback?client_id=" in html, "缺少按用户查询历史反馈的请求"
     assert "userFeedback = await loadUserFeedback()" in html, \
         "渲染推荐前必须先加载该用户的历史反馈"
+
+
+def test_api_base_bridge_for_separation():
+    """前后端分离配置：config.js 可注入 API 基址，fetch 包装自动加前缀。"""
+    html = INDEX.read_text(encoding="utf-8")
+    assert 'src="/config.js"' in html, "缺少注入 API 基址的 config.js 引用"
+    assert "window.__API_BASE__" in html, "缺少 API 基址全局变量"
+    assert "window.fetch" in html and "API_BASE + input" in html, \
+        "必须通过包裹 fetch 为 /api/ 相对路径自动加后端前缀"
+    config = INDEX.parent / "config.js"
+    assert config.exists(), "缺少默认 config.js（单端口同源时 API 基址为空）"
+    assert "window.__API_BASE__ = ''" in config.read_text(encoding="utf-8"), \
+        "默认 config.js 的 API 基址应为空串（同源）"
+
+
+def test_separation_deploy_files_exist():
+    """前后端分离 + PostgreSQL 部署配置文件齐备。"""
+    root = INDEX.parent.parent
+    for name in [
+        "docker-compose.yml", "backend.Dockerfile", ".dockerignore",
+        ".env.example", "frontend/Dockerfile", "frontend/nginx.conf",
+        "frontend/docker-entrypoint.sh",
+    ]:
+        assert (root / name).exists(), f"缺少部署配置: {name}"
+    compose = (root / "docker-compose.yml").read_text(encoding="utf-8")
+    for marker in ["postgres:16-alpine", "pgdata", "DATABASE_URL", "CORS_ORIGINS", "SERVE_FRONTEND"]:
+        assert marker in compose, f"docker-compose.yml 缺少关键配置: {marker}"

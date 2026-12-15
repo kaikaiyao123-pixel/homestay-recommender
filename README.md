@@ -28,13 +28,37 @@
 
 ## 技术栈
 
-- 后端：Python 3.13 + FastAPI + SQLite + PyJWT
-- 前端：原生 HTML/CSS/JS 单页（零构建、零外部依赖）
+- **前后端分离**：前端 Nginx 独立托管，后端 FastAPI 纯 API，通过 CORS 跨域通信
+- 后端：Python 3.12+ / FastAPI + SQLAlchemy Core + PyJWT
+- 数据库：**PostgreSQL 16**（生产/docker）+ SQLite（本地与测试，零配置）
+- 前端：原生 HTML/CSS/JS 单页（零构建、零外部依赖），`config.js` 注入 API 基址
 - 认证：JWT（HS256）+ pbkdf2_hmac 加盐哈希（200000 轮）+ 恒定时间比较
-- 测试：pytest + FastAPI TestClient（161 项，含 CI 配置自检）
+- 编排：Docker Compose 一键拉起 db + backend + frontend
+- 测试：pytest + FastAPI TestClient（163 项，含 CI 配置自检）
 - CI：GitHub Actions，push/PR 时在 Python 3.11/3.12/3.13 三个版本自动跑测试
 
 ## 启动
+
+### 方式 A：Docker Compose 一键（前后端分离 + PostgreSQL，推荐）
+
+```bash
+# 1. 准备环境变量（首次）
+cp .env.example .env
+#   编辑 .env：设置 POSTGRES_PASSWORD、JWT_SECRET 强随机值
+
+# 2. 一键构建并启动三个服务
+docker compose up --build -d
+
+# 3. 浏览器打开前端
+http://localhost:8080
+
+# 后端 API 文档：http://localhost:8000/docs
+```
+
+`docker compose down` 停止；数据保存在命名卷 `pgdata`，重建容器不丢数据。
+前端 API 基址由 `API_BASE_URL` 注入到 `config.js`，跨域来源由 `CORS_ORIGINS` 控制。
+
+### 方式 B：本地单端口（SQLite，零配置，适合开发/测试）
 
 ```bash
 # 1. 安装依赖（使用隔离 venv）
@@ -42,14 +66,15 @@ python -m venv .venv
 .venv\Scripts\activate        # Windows
 pip install -r requirements.txt
 
-# 2. 启动服务
+# 2. 启动服务（前端由 FastAPI 一并托管）
 uvicorn app.main:app --reload --port 8000
 
 # 3. 浏览器打开
 http://localhost:8000
 ```
 
-接口文档：http://localhost:8000/docs
+未设置 `DATABASE_URL` 时自动用 SQLite 文件 `data/homestay.db`（由 `HOMESTAY_DB_PATH` 可改）；
+`SERVE_FRONTEND=0` 可关闭静态挂载，让后端变纯 API。接口文档：http://localhost:8000/docs
 
 ## 测试
 
@@ -57,7 +82,7 @@ http://localhost:8000
 pytest tests/ -q
 ```
 
-当前共 161 项测试，覆盖数据模型、推荐算法、API 接口、用户隔离、反馈幂等性、输入校验、冷启动降级、JWT 认证、游客迁移、模型层、大模型客户端、Agent Loop、库存并发预订、智能客服、前端自检、CI 配置自检、作品集交付物自检。
+当前共 163 项测试，覆盖数据模型、推荐算法、API 接口、用户隔离、反馈幂等性、输入校验、冷启动降级、JWT 认证、游客迁移、模型层、大模型客户端、Agent Loop、库存并发预订、智能客服、前端自检、CI 配置自检、作品集交付物自检。
 
 ## API 一览
 
@@ -142,7 +167,7 @@ export LLM_MODEL="deepseek-chat"
 
 ## 项目亮点（作品集）
 
-- **完整的工程闭环**：每个功能模块独立 commit + 配套测试，共 39 个 commit，161 项测试全绿
+- **完整的工程闭环**：每个功能模块独立 commit + 配套测试，共 40 个 commit，163 项测试全绿
 - **可审计的 AI 决策**：Agent loop 逐轮记录思考与工具观察，真实大模型与离线降级两条路径共用同一套循环，异常一律降级不 500
 - **可解释推荐**：每条推荐附具体理由，并优先展示反馈相关的降权/加权原因
 - **健壮性设计**：用户隔离、反馈幂等、预算校验、冷启动降级，覆盖真实边界场景

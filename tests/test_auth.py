@@ -36,6 +36,18 @@ def test_forged_token_rejected():
         auth.decode_token(forged)
 
 
+def test_database_integer_primary_key_uses_database_dialect(monkeypatch):
+    monkeypatch.setattr(database, "DATABASE_URL", "")
+    assert database._integer_primary_key() == "INTEGER PRIMARY KEY AUTOINCREMENT"
+
+    monkeypatch.setattr(
+        database,
+        "DATABASE_URL",
+        "postgresql+pg8000://homestay:secret@db:5432/homestay",
+    )
+    assert database._integer_primary_key() == "SERIAL PRIMARY KEY"
+
+
 def test_expired_token_rejected():
     token = jwt_lib.encode(
         {"uid": 1, "exp": int(time.time()) - 10}, auth.SECRET, algorithm="HS256"

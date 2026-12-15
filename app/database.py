@@ -81,30 +81,36 @@ def _exec(conn, sql: str, params: dict | None = None):
     return conn.execute(text(sql), params or {})
 
 
+def _integer_primary_key() -> str:
+    """SQLite 使用 AUTOINCREMENT，PostgreSQL 使用 SERIAL。"""
+    return "SERIAL PRIMARY KEY" if _is_postgres() else "INTEGER PRIMARY KEY AUTOINCREMENT"
+
+
 def init_db() -> None:
     """建表（幂等），并对旧 SQLite 库做列迁移与重复数据清理。"""
     if not _is_postgres():
         DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
+    integer_primary_key = _integer_primary_key()
     with _conn() as conn:
         _exec(conn, """
             CREATE TABLE IF NOT EXISTS users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id {integer_primary_key},
                 username TEXT NOT NULL UNIQUE,
                 password_hash TEXT NOT NULL,
                 created_at INTEGER NOT NULL DEFAULT 0
             )
-        """)
+        """.format(integer_primary_key=integer_primary_key))
         _exec(conn, """
             CREATE TABLE IF NOT EXISTS feedback (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id {integer_primary_key},
                 listing_id INTEGER NOT NULL,
                 action TEXT NOT NULL,
                 reason TEXT NOT NULL DEFAULT '',
                 client_id TEXT NOT NULL DEFAULT 'anonymous',
                 updated_at INTEGER NOT NULL DEFAULT 0
             )
-        """)
+        """.format(integer_primary_key=integer_primary_key))
 
         # 旧库迁移（仅 SQLite 需要：PostgreSQL 表结构由 CREATE TABLE IF NOT EXISTS 保证）
         if not _is_postgres():
@@ -133,12 +139,12 @@ def init_db() -> None:
         """)
         _exec(conn, """
             CREATE TABLE IF NOT EXISTS bookings (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id {integer_primary_key},
                 listing_id INTEGER NOT NULL,
                 client_id TEXT NOT NULL,
                 created_at INTEGER NOT NULL DEFAULT 0
             )
-        """)
+        """.format(integer_primary_key=integer_primary_key))
         _exec(conn, """
             CREATE TABLE IF NOT EXISTS chat_sessions (
                 id TEXT PRIMARY KEY,
@@ -148,13 +154,13 @@ def init_db() -> None:
         """)
         _exec(conn, """
             CREATE TABLE IF NOT EXISTS chat_messages (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id {integer_primary_key},
                 session_id TEXT NOT NULL,
                 role TEXT NOT NULL,
                 content TEXT NOT NULL,
                 created_at INTEGER NOT NULL DEFAULT 0
             )
-        """)
+        """.format(integer_primary_key=integer_primary_key))
         _exec(conn, "CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON chat_messages(session_id, id)")
 
 

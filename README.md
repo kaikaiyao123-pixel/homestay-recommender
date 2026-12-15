@@ -23,13 +23,14 @@
 - **输入校验**：拒绝矛盾的预算区间（最低价 > 最高价）
 - **冷启动降级**：目的地无匹配房源时推荐热门房源并提示，不返回空白结果
 - **种子数据**：40 条房源，覆盖 10 个目的地、20 个风格标签
+- **库存与预订**：每套房源有剩余房间数，卡片/详情/推荐实时展示；预订用数据库原子扣减，两人争抢最后一间只有一人成功，绝不超卖
 
 ## 技术栈
 
 - 后端：Python 3.13 + FastAPI + SQLite + PyJWT
 - 前端：原生 HTML/CSS/JS 单页（零构建、零外部依赖）
 - 认证：JWT（HS256）+ pbkdf2_hmac 加盐哈希（200000 轮）+ 恒定时间比较
-- 测试：pytest + FastAPI TestClient（133 项，含 CI 配置自检）
+- 测试：pytest + FastAPI TestClient（146 项，含 CI 配置自检）
 - CI：GitHub Actions，push/PR 时在 Python 3.11/3.12/3.13 三个版本自动跑测试
 
 ## 启动
@@ -55,7 +56,7 @@ http://localhost:8000
 pytest tests/ -q
 ```
 
-当前共 133 项测试，覆盖数据模型、推荐算法、API 接口、用户隔离、反馈幂等性、输入校验、冷启动降级、JWT 认证、游客迁移、模型层、大模型客户端、Agent Loop、前端自检、CI 配置自检、作品集交付物自检。
+当前共 146 项测试，覆盖数据模型、推荐算法、API 接口、用户隔离、反馈幂等性、输入校验、冷启动降级、JWT 认证、游客迁移、模型层、大模型客户端、Agent Loop、库存并发预订、前端自检、CI 配置自检、作品集交付物自检。
 
 ## API 一览
 
@@ -71,6 +72,8 @@ pytest tests/ -q
 | GET | `/api/me` | 查看当前登录身份 |
 | POST | `/api/recommend` | 获取推荐（带 `Authorization: Bearer <token>` 时身份以 token 为准） |
 | POST | `/api/recommend-agent` | 大模型 Agent Loop 推荐，返回 `recommendations` + `agent_trace` + `mode`/`llm_used`/`rounds`/`fallback` |
+| POST | `/api/bookings` | 预订一间房，原子扣减库存；售罄返回 409 |
+| GET | `/api/bookings/count` | 预订流水条数（可按 `listing_id` 过滤） |
 | POST | `/api/feedback` | 记录反馈（身份以 token 为准） |
 | GET | `/api/feedback` | 查看反馈（带 token 查当前用户，否则按 `client_id`） |
 
@@ -113,6 +116,12 @@ export LLM_MODEL="deepseek-chat"
 
 反馈调整：收藏 +10、跳过 -5、不喜欢 -30。每个用户对每个房源仅保留最新一条反馈，重复提交为覆盖而非累加。总分最终裁剪到 0-100，保持百分制语义。
 
+## 库存与并发预订
+
+每套房源初始 3 间可订房，余量实时显示在房源卡片、详情与推荐结果中。预订接口用 `BEGIN IMMEDIATE` 取得写锁后执行条件更新 `UPDATE inventory SET available_rooms = available_rooms - 1 WHERE listing_id = ? AND available_rooms > 0`，只有真正扣减到 1 行的请求才算成功——这避免了"先查余量再扣减"在并发下两人同时读到 1 间而双双成功的超卖问题。
+
+`tests/test_booking.py` 用多线程 Barrier 对齐发起请求，验证：库存 1 间时 2 人争抢只有 1 人成功；库存 3 间时 10 人抢恰好 3 人成功、余量归零、流水恰好 3 条。失败请求返回 409 并携带最新余量，前端据此刷新卡片状态。
+
 **健壮性处理：**
 - 预算区间校验：`budget_min` 不得大于 `budget_max`，否则返回 422
 - 冷启动降级：目的地无匹配房源时，返回不限目的地的热门房源（按评分降序），结果标记 `degraded=true` 并给出提示
@@ -124,7 +133,7 @@ export LLM_MODEL="deepseek-chat"
 
 ## 项目亮点（作品集）
 
-- **完整的工程闭环**：每个功能模块独立 commit + 配套测试，共 36 个 commit，133 项测试全绿
+- **完整的工程闭环**：每个功能模块独立 commit + 配套测试，共 38 个 commit，146 项测试全绿
 - **可审计的 AI 决策**：Agent loop 逐轮记录思考与工具观察，真实大模型与离线降级两条路径共用同一套循环，异常一律降级不 500
 - **可解释推荐**：每条推荐附具体理由，并优先展示反馈相关的降权/加权原因
 - **健壮性设计**：用户隔离、反馈幂等、预算校验、冷启动降级，覆盖真实边界场景

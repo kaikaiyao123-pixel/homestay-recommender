@@ -16,6 +16,7 @@ class Listing(BaseModel):
     max_guests: int = Field(ge=1, default=2)
     bedrooms: int = Field(ge=1, default=1)
     image_url: str = ""
+    available_rooms: int = Field(ge=0, default=0, description="剩余可订房间数")
 
 
 class UserPreference(BaseModel):

@@ -51,6 +51,11 @@ button.submit:disabled { opacity: .6; cursor: not-allowed; }
 .card-body h3 { margin: 0 0 6px; font-size: 15px; }
 .loc { color: var(--muted); font-size: 12px; margin: 0 0 4px; }
 .price { color: var(--primary); font-weight: 500; font-size: 16px; margin: 4px 0 8px; }
+.rooms { color: var(--muted); font-size: 12px; margin: 0 0 8px; }
+.rooms .room-num { color: #b45309; font-size: 14px; }
+.book-btn { margin-top: 10px; width: 100%; padding: 9px 0; font-size: 13px; border: none; border-radius: 6px; background: #059669; color: #fff; cursor: pointer; }
+.book-btn:hover:not(:disabled) { background: #047857; }
+.book-btn:disabled { background: #9ca3af; cursor: default; }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .tag { background: var(--tag-bg); border-radius: 6px; padding: 2px 8px; font-size: 11px; color: var(--muted); }
 .reasons { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
@@ -288,6 +293,7 @@ function renderResults(items) {
         '<h3>' + escapeHtml(listing.title) + '</h3>' +
         '<p class="loc">' + escapeHtml(listing.location) + ' · 评分 ' + listing.rating + '</p>' +
         '<p class="price">¥' + listing.price_per_night + ' / 晚</p>' +
+        '<p class="rooms">剩余 <b class="room-num">' + listing.available_rooms + '</b> 间可订</p>' +
         '<div class="tags">' + tagHtml + '</div>' +
         '<div class="reasons">' + reasonHtml + '</div>' +
         '<div class="actions">' +
@@ -295,6 +301,9 @@ function renderResults(items) {
           '<button data-action="skip" data-id="' + listing.id + '">跳过</button>' +
           '<button data-action="dislike" data-id="' + listing.id + '">不喜欢</button>' +
         '</div>' +
+        '<button class="book-btn" data-book-id="' + listing.id + '"' + (listing.available_rooms <= 0 ? ' disabled' : '') + '>' +
+          (listing.available_rooms <= 0 ? '已订完' : '预订一间') +
+        '</button>' +
       '</div>';
     card.querySelector('.card-img').addEventListener('click', function () {
       showDetail(listing.id);
@@ -316,6 +325,44 @@ function renderResults(items) {
         applyFeedbackState(card, listing.id);
       });
     });
+    const bookBtn = card.querySelector('.book-btn');
+    bookBtn.addEventListener('click', async function () {
+      bookBtn.disabled = true;
+      bookBtn.textContent = '预订中...';
+      try {
+        const resp = await fetch('/api/bookings', {
+          method: 'POST',
+          headers: Object.assign({ 'Content-Type': 'application/json' }, authHeaders()),
+          body: JSON.stringify({ listing_id: listing.id, client_id: getClientId() })
+        });
+        if (!resp.ok) {
+          const err = await resp.json().catch(function () { return {}; });
+          const detail = err.detail || {};
+          const msg = (typeof detail === 'string' ? detail : detail.message) || '预订失败';
+          alert(msg + '，请稍后重试或选择其他房源');
+          // 房间可能已被他人抢走，拉取最新余量刷新
+          const fresh = await fetch('/api/listings/' + listing.id);
+          if (fresh.ok) {
+            const latest = await fresh.json();
+            listing.available_rooms = latest.available_rooms;
+          }
+        } else {
+          const data = await resp.json();
+          listing.available_rooms = data.remaining_rooms;
+        }
+        card.querySelector('.room-num').textContent = listing.available_rooms;
+        if (listing.available_rooms <= 0) {
+          bookBtn.textContent = '已订完';
+        } else {
+          bookBtn.disabled = false;
+          bookBtn.textContent = '预订一间';
+        }
+      } catch (e) {
+        bookBtn.disabled = false;
+        bookBtn.textContent = '预订一间';
+        alert('预订失败：' + e.message);
+      }
+    });
     box.appendChild(card);
   });
 }
@@ -328,6 +375,7 @@ async function showDetail(id) {
     '<div class="card-img" style="height:160px;border-radius:8px;margin-bottom:16px">' + illustrationFor(listing.tags) + '</div>' +
     '<h2>' + escapeHtml(listing.title) + '</h2>' +
     '<p>' + escapeHtml(listing.location) + ' · ¥' + listing.price_per_night + '/晚 · 评分 ' + listing.rating + '</p>' +
+    '<p>剩余 <b style="color:#b45309">' + listing.available_rooms + '</b> 间可订</p>' +
     '<p>' + escapeHtml(listing.description) + '</p>' +
     '<p>标签：' + escapeHtml(listing.tags.join('、')) + '</p>' +
     '<p>可住 ' + listing.max_guests + ' 人 · ' + listing.bedrooms + ' 室</p>';

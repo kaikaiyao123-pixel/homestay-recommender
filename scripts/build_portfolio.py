@@ -56,6 +56,7 @@ def test_distribution() -> list[tuple[str, int]]:
         "认证与隔离": ["test_auth.py", "test_auth_api.py", "test_user_isolation.py"],
         "Agent 与 LLM": ["test_agent.py", "test_agent_api.py", "test_llm.py"],
         "模型层": ["test_item_cf.py", "test_ranking.py"],
+        "库存预订": ["test_booking.py"],
         "前端自检": ["test_frontend.py"],
         "数据模型": ["test_models.py"],
         "CI 与交付": ["test_ci.py", "test_portfolio.py"],
@@ -264,6 +265,7 @@ __SECTIONS__
 <li><strong>反馈幂等</strong>：同一用户同一房源仅保留最新一条反馈，重复提交为覆盖而非累加。</li>
 <li><strong>可插拔模型层</strong>：Ranker 协议 + ItemCF 协同过滤，模型分与规则分融合；不注入模型时行为与纯规则版完全一致。</li>
 <li><strong>大模型 Agent Loop</strong>：思考 → 工具调用 → 观察 → 再决策，真实调用 OpenAI-compatible 大模型；逐轮轨迹可审计，无密钥自动降级为确定性循环，异常安全回退规则推荐。</li>
+<li><strong>并发安全的库存预订</strong>：数据库原子扣减（写锁 + 条件 UPDATE），两人争抢最后一间只有一人成功；多线程测试验证 10 人抢 3 间恰好 3 人成功、绝不超卖。</li>
 <li><strong>健壮性设计</strong>：预算区间校验、目的地硬约束、冷启动降级、得分裁剪至百分制。</li>
 <li><strong>零依赖前端</strong>：原生 HTML/CSS/JS 单页，卡片插画为内联 SVG，无需构建步骤。</li>
 <li><strong>CI 保障</strong>：GitHub Actions 在 Python 3.11/3.12/3.13 三个版本自动运行测试。</li>
@@ -290,12 +292,13 @@ __SECTIONS__
 """ + build_table(["维度", "权重", "说明"], algo_rows) + """
 <p>反馈调整：收藏 +10、跳过 -5、不喜欢 -30。每个用户对每个房源仅保留最新一条反馈。目的地为硬约束——指定后只考虑该城市房源；若该城市无房源，则降级为按评分排序的热门推荐并提示用户。</p>
 <p>模型层与 Agent 层：Ranker 协议把 ItemCF 协同过滤分（0–1）按 25% 权重融入规则总分。Agent Loop 提供三个工具——检索房源、读取历史反馈、ItemCF 重排，由真实大模型（或离线降级策略）决定调用顺序与最终排序，房源 id 经存在性校验，模型编造的 id 不会进入结果。</p>
+<p>库存预订：每套房源有剩余房间数，预订用 <code>BEGIN IMMEDIATE</code> 加条件 UPDATE 原子扣减，只有真正扣到 1 行的请求才成功，避免"先查再减"在并发下的超卖。售罄返回 409 并携带最新余量，前端据此刷新。</p>
 """
 
     bodies["quality"] = """
 <p>__N_TESTS__ 项自动化测试的分布如下（数据来自实际 pytest 收集结果）：</p>
 """ + bars_svg + """
-<p>覆盖数据模型校验、推荐算法边界、API 契约、JWT 认证与用户隔离、反馈幂等、模型层、大模型客户端（mock HTTP 验证真实请求结构）、Agent Loop 轮数上限与降级路径、前端自检与 CI 配置自检。反滥用断言会自动比对 README 声明的测试数与 commit 数，一旦不同步即失败。</p>
+<p>覆盖数据模型校验、推荐算法边界、API 契约、JWT 认证与用户隔离、反馈幂等、模型层、大模型客户端（mock HTTP 验证真实请求结构）、Agent Loop 轮数上限与降级路径、库存并发抢房（多线程 + HTTP 双层验证不超卖）、前端自检与 CI 配置自检。反滥用断言会自动比对 README 声明的测试数与 commit 数，一旦不同步即失败。</p>
 """
 
     bodies["evidence"] = """
@@ -409,7 +412,7 @@ def check(doc: str) -> list[str]:
 
     required = [
         "民宿房源智能推荐系统", "独立 commit", "自动化测试",
-        "目的地匹配", "反馈幂等", "冷启动降级", "JWT", "Agent Loop",
+        "目的地匹配", "反馈幂等", "冷启动降级", "JWT", "Agent Loop", "并发安全的库存预订", "超卖",
         "data:image/png;base64,", "pytest tests/ -q",
         REPO_URL,  # 仓库入口不可缺失，否则作品集无法引导到源码
         PAGES_URL,  # 在线展示入口不可缺失
@@ -439,6 +442,7 @@ def reverse_test() -> int:
         ("删除仓库入口", lambda d: d.replace(REPO_URL, "REMOVED")),
         ("删除在线入口", lambda d: d.replace(PAGES_URL, "REMOVED")),
         ("删除 Agent Loop 内容", lambda d: d.replace("Agent Loop", "已移除该项")),
+        ("删除库存预订内容", lambda d: d.replace("并发安全的库存预订", "已移除该项")),
         ("制造悬空锚点", lambda d: d.replace('href="#algorithm"', 'href="#nonexistent"', 1)),
     ]
     failures = []

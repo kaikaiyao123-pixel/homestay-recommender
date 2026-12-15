@@ -11,13 +11,18 @@ from pydantic import BaseModel, Field
 from app import auth
 from app.agent import AgentRecommendation, run_agent
 from app.database import (
+    count_bookings,
     create_user,
+    ensure_inventory,
+    get_all_available_rooms,
+    get_available_rooms,
     get_user_by_name,
     init_db,
     load_all_feedback,
     load_feedback,
     migrate_guest_feedback,
     save_feedback,
+    try_book_room,
     user_exists,
 )
 from app.models import Feedback, Listing, UserPreference
@@ -28,6 +33,7 @@ from app.seed import DESTINATIONS, TAGS, get_listing_by_id, load_listings
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    ensure_inventory()
     yield
 
 
@@ -85,6 +91,20 @@ def resolve_client_id(request: Request, body_client_id: str) -> str:
     return auth.client_id_for_user(uid)
 
 
+def _with_rooms(items: list[Listing]) -> list[Listing]:
+    """把实时余量注入房源对象（一次批量查询，避免 N+1）。"""
+    rooms = get_all_available_rooms()
+    return [item.model_copy(update={"available_rooms": rooms.get(item.id, 0)}) for item in items]
+
+
+def _recommendations_with_rooms(items) -> list:
+    """推荐结果的 listing  field 同样注入实时余量。"""
+    rooms = get_all_available_rooms()
+    for item in items:
+        item.listing.available_rooms = rooms.get(item.listing.id, 0)
+    return items
+
+
 @app.get("/api/health")
 def health():
     return {"status": "ok", "message": "民宿房源智能推荐系统 API"}
@@ -98,7 +118,7 @@ def list_listings(destination: str = "", tag: str = ""):
         results = [item for item in results if item.location.split("·")[0] == destination]
     if tag:
         results = [item for item in results if tag in item.tags]
-    return results
+    return _with_rooms(results)
 
 
 @app.get("/api/listings/{listing_id}", response_model=Listing)
@@ -107,6 +127,7 @@ def get_listing(listing_id: int):
     listing = get_listing_by_id(listing_id)
     if listing is None:
         raise HTTPException(status_code=404, detail="房源不存在")
+    listing.available_rooms = get_available_rooms(listing_id)
     return listing
 
 
@@ -166,12 +187,13 @@ def post_recommend(request: Request, payload: RecommendRequest):
     不带 token 时回退游客标识，保持向后兼容。
     """
     client_id = resolve_client_id(request, payload.client_id)
-    return recommend(
+    results = recommend(
         pref=payload.preference,
         listings=load_listings(),
         limit=payload.limit,
         feedback=load_feedback(client_id),
     )
+    return _recommendations_with_rooms(results)
 
 
 @app.post("/api/recommend-agent", response_model=AgentRecommendation)
@@ -183,21 +205,23 @@ def post_recommend_agent(request: Request, payload: RecommendRequest):
     """
     client_id = resolve_client_id(request, payload.client_id)
     try:
-        return run_agent(
+        result = run_agent(
             pref=payload.preference,
             listings=load_listings(),
             feedback=load_feedback(client_id),
             limit=payload.limit,
             all_feedback=load_all_feedback(),
         )
+        result.recommendations = _recommendations_with_rooms(result.recommendations)
+        return result
     except Exception as exc:  # 兜底：任何意外都不影响推荐可用性
         return AgentRecommendation(
-            recommendations=recommend(
+            recommendations=_recommendations_with_rooms(recommend(
                 pref=payload.preference,
                 listings=load_listings(),
                 limit=payload.limit,
                 feedback=load_feedback(client_id),
-            ),
+            )),
             agent_trace=[
                 {
                     "round": 0,
@@ -212,6 +236,43 @@ def post_recommend_agent(request: Request, payload: RecommendRequest):
             rounds=0,
             fallback=True,
         )
+
+
+class BookingRequest(BaseModel):
+    listing_id: int = Field(gt=0, description="要预订的房源 id")
+    client_id: str = Field(default="anonymous", description="游客标识，登录后由 token 决定")
+
+
+class BookingResponse(BaseModel):
+    status: str
+    listing_id: int
+    remaining_rooms: int
+    message: str
+    client_id: str
+
+
+@app.post("/api/bookings", response_model=BookingResponse)
+def post_booking(request: Request, payload: BookingRequest):
+    """预订一间房：原子扣减库存，库存不足返回 409，两人争抢只有一人成功。"""
+    if get_listing_by_id(payload.listing_id) is None:
+        raise HTTPException(status_code=404, detail="房源不存在")
+    client_id = resolve_client_id(request, payload.client_id)
+    ok, remaining, message = try_book_room(payload.listing_id, client_id)
+    if not ok:
+        raise HTTPException(status_code=409, detail={"message": message, "remaining_rooms": remaining})
+    return BookingResponse(
+        status="ok",
+        listing_id=payload.listing_id,
+        remaining_rooms=remaining,
+        message=message,
+        client_id=client_id,
+    )
+
+
+@app.get("/api/bookings/count")
+def get_bookings_count(listing_id: int | None = None):
+    """预订流水条数（运营/验收用）。"""
+    return {"count": count_bookings(listing_id)}
 
 
 @app.post("/api/feedback")

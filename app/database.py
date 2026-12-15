@@ -68,6 +68,134 @@ def init_db() -> None:
             ON feedback(client_id, listing_id)
             """
         )
+        # 房源库存：每个房源的剩余可订房间数
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS inventory (
+                listing_id INTEGER PRIMARY KEY,
+                available_rooms INTEGER NOT NULL DEFAULT 0
+            )
+            """
+        )
+        # 预订流水：记录每次成功预订，便于审计
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS bookings (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                listing_id INTEGER NOT NULL,
+                client_id TEXT NOT NULL,
+                created_at INTEGER NOT NULL DEFAULT 0
+            )
+            """
+        )
+
+
+# ---------------------------------------------------------------- 房源库存与预订
+
+INITIAL_ROOMS = 3  # 每套房源初始可订房间数
+
+
+def ensure_inventory() -> None:
+    """初始化房源库存（幂等，只补缺失房源，不覆盖已扣减的余量）。"""
+    from app.seed import load_listings  # 延迟导入，避免 seed 与 database 的加载顺序耦合
+
+    init_db()
+    rows = [(item.id, INITIAL_ROOMS) for item in load_listings()]
+    conn = sqlite3.connect(DB_PATH, timeout=30)
+    try:
+        conn.executemany(
+            "INSERT OR IGNORE INTO inventory (listing_id, available_rooms) VALUES (?, ?)",
+            rows,
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def get_available_rooms(listing_id: int) -> int:
+    """查询单个房源剩余房间数；无记录视为 0。"""
+    init_db()
+    with sqlite3.connect(DB_PATH) as conn:
+        row = conn.execute(
+            "SELECT available_rooms FROM inventory WHERE listing_id = ?", (listing_id,)
+        ).fetchone()
+    return int(row[0]) if row else 0
+
+
+def get_all_available_rooms() -> dict[int, int]:
+    """批量读取全部房源余量，供列表/推荐接口一次注入，避免 N+1 查询。"""
+    init_db()
+    with sqlite3.connect(DB_PATH) as conn:
+        rows = conn.execute("SELECT listing_id, available_rooms FROM inventory").fetchall()
+    return {int(r[0]): int(r[1]) for r in rows}
+
+
+def set_available_rooms(listing_id: int, value: int) -> None:
+    """测试/运营用：直接设置余量（不允许负数）。"""
+    ensure_inventory()
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute(
+            "UPDATE inventory SET available_rooms = ? WHERE listing_id = ?",
+            (max(0, value), listing_id),
+        )
+
+
+def try_book_room(listing_id: int, client_id: str) -> tuple[bool, int, str]:
+    """原子预订一间房，返回 (是否成功, 剩余房间, 提示)。
+
+    并发安全的核心：用 BEGIN IMMEDIATE 取得写锁后执行条件 UPDATE
+    `WHERE available_rooms > 0`，只有真正扣减到 1 行的请求才算成功。
+    先查后减的写法在两人同时读到"剩 1 间"时会双扣，是错误实现。
+    """
+    ensure_inventory()
+    conn = sqlite3.connect(DB_PATH, timeout=30, isolation_level=None)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        cur = conn.execute(
+            "UPDATE inventory SET available_rooms = available_rooms - 1 "
+            "WHERE listing_id = ? AND available_rooms > 0",
+            (listing_id,),
+        )
+        if cur.rowcount != 1:
+            conn.execute("ROLLBACK")
+            row = conn.execute(
+                "SELECT available_rooms FROM inventory WHERE listing_id = ?", (listing_id,)
+            ).fetchone()
+            if row is None:
+                return False, 0, "房源不存在"
+            return False, int(row[0]), "房间已订完"
+        conn.execute(
+            "INSERT INTO bookings (listing_id, client_id, created_at) VALUES (?, ?, ?)",
+            (listing_id, client_id, time.time_ns()),
+        )
+        remaining = int(
+            conn.execute(
+                "SELECT available_rooms FROM inventory WHERE listing_id = ?", (listing_id,)
+            ).fetchone()[0]
+        )
+        conn.execute("COMMIT")
+        return True, remaining, "预订成功"
+    except Exception:
+        try:
+            conn.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+        raise
+    finally:
+        conn.close()
+
+
+def count_bookings(listing_id: int | None = None) -> int:
+    """预订流水条数，便于验证"扣减次数 == 成功预订数"。"""
+    init_db()
+    with sqlite3.connect(DB_PATH) as conn:
+        if listing_id is None:
+            return int(conn.execute("SELECT COUNT(*) FROM bookings").fetchone()[0])
+        return int(
+            conn.execute(
+                "SELECT COUNT(*) FROM bookings WHERE listing_id = ?", (listing_id,)
+            ).fetchone()[0]
+        )
 
 
 def save_feedback(feedback: Feedback) -> None:

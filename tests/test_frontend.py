@@ -81,6 +81,16 @@ def test_auth_ui_present():
     assert "'/api/' + authMode" in html, "认证请求端点应随登录/注册模式切换"
 
 
+def test_booking_ui_present():
+    """余量展示与预订交互元素必须存在。"""
+    html = INDEX.read_text(encoding="utf-8")
+    for marker in [
+        "/api/bookings", "available_rooms", "book-btn",
+        "data-book-id", "room-num", "预订一间", "剩余 ", "已订完",
+    ]:
+        assert marker in html, f"缺少预订 UI 元素: {marker}"
+
+
 def test_agent_mode_present():
     """AI 深度推荐入口、端点与决策轨迹展示区必须存在。"""
     html = INDEX.read_text(encoding="utf-8")

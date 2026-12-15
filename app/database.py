@@ -86,6 +86,33 @@ def _integer_primary_key() -> str:
     return "SERIAL PRIMARY KEY" if _is_postgres() else "INTEGER PRIMARY KEY AUTOINCREMENT"
 
 
+def _migrate_postgres_timestamps(conn) -> None:
+    timestamp_columns = {
+        ("users", "created_at"),
+        ("feedback", "updated_at"),
+        ("bookings", "created_at"),
+        ("chat_sessions", "created_at"),
+        ("chat_messages", "created_at"),
+    }
+    conditions = " OR ".join(
+        "(table_name = '{table}' AND column_name = '{column}')".format(
+            table=table, column=column
+        )
+        for table, column in sorted(timestamp_columns)
+    )
+    columns = _exec(conn, """
+        SELECT table_name, column_name
+        FROM information_schema.columns
+        WHERE table_schema = current_schema()
+          AND data_type <> 'bigint'
+          AND ({conditions})
+    """.format(conditions=conditions)).fetchall()
+    for table, column in columns:
+        _exec(conn, "ALTER TABLE {table} ALTER COLUMN {column} TYPE BIGINT".format(
+            table=table, column=column
+        ))
+
+
 def init_db() -> None:
     """建表（幂等），并对旧 SQLite 库做列迁移与重复数据清理。"""
     if not _is_postgres():
@@ -98,7 +125,7 @@ def init_db() -> None:
                 id {integer_primary_key},
                 username TEXT NOT NULL UNIQUE,
                 password_hash TEXT NOT NULL,
-                created_at INTEGER NOT NULL DEFAULT 0
+                created_at BIGINT NOT NULL DEFAULT 0
             )
         """.format(integer_primary_key=integer_primary_key))
         _exec(conn, """
@@ -108,7 +135,7 @@ def init_db() -> None:
                 action TEXT NOT NULL,
                 reason TEXT NOT NULL DEFAULT '',
                 client_id TEXT NOT NULL DEFAULT 'anonymous',
-                updated_at INTEGER NOT NULL DEFAULT 0
+                updated_at BIGINT NOT NULL DEFAULT 0
             )
         """.format(integer_primary_key=integer_primary_key))
 
@@ -142,14 +169,14 @@ def init_db() -> None:
                 id {integer_primary_key},
                 listing_id INTEGER NOT NULL,
                 client_id TEXT NOT NULL,
-                created_at INTEGER NOT NULL DEFAULT 0
+                created_at BIGINT NOT NULL DEFAULT 0
             )
         """.format(integer_primary_key=integer_primary_key))
         _exec(conn, """
             CREATE TABLE IF NOT EXISTS chat_sessions (
                 id TEXT PRIMARY KEY,
                 client_id TEXT NOT NULL,
-                created_at INTEGER NOT NULL DEFAULT 0
+                created_at BIGINT NOT NULL DEFAULT 0
             )
         """)
         _exec(conn, """
@@ -158,10 +185,12 @@ def init_db() -> None:
                 session_id TEXT NOT NULL,
                 role TEXT NOT NULL,
                 content TEXT NOT NULL,
-                created_at INTEGER NOT NULL DEFAULT 0
+                created_at BIGINT NOT NULL DEFAULT 0
             )
         """.format(integer_primary_key=integer_primary_key))
         _exec(conn, "CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON chat_messages(session_id, id)")
+        if _is_postgres():
+            _migrate_postgres_timestamps(conn)
 
 
 # ---------------------------------------------------------------- 房源库存与预订

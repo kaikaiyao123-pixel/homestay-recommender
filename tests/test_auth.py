@@ -48,6 +48,48 @@ def test_database_integer_primary_key_uses_database_dialect(monkeypatch):
     assert database._integer_primary_key() == "SERIAL PRIMARY KEY"
 
 
+def test_postgres_timestamp_migration_alters_legacy_columns(monkeypatch):
+    statements = []
+
+    class Result:
+        def fetchall(self):
+            return [("bookings", "created_at"), ("feedback", "updated_at")]
+
+    def fake_exec(conn, sql, params=None):
+        statements.append(" ".join(sql.split()))
+        return Result()
+
+    monkeypatch.setattr(database, "_exec", fake_exec)
+    database._migrate_postgres_timestamps(object())
+
+    assert statements[0].startswith("SELECT table_name, column_name")
+    assert statements[1:] == [
+        "ALTER TABLE bookings ALTER COLUMN created_at TYPE BIGINT",
+        "ALTER TABLE feedback ALTER COLUMN updated_at TYPE BIGINT",
+    ]
+
+
+def test_new_database_uses_bigint_for_nanosecond_timestamps(tmp_path, monkeypatch):
+    monkeypatch.setattr(database, "DATABASE_URL", "")
+    monkeypatch.setattr(database, "DB_PATH", tmp_path / "timestamps.db")
+    database.init_db()
+
+    import sqlite3
+
+    with sqlite3.connect(database.DB_PATH) as conn:
+        timestamp_columns = {
+            "users": "created_at",
+            "feedback": "updated_at",
+            "bookings": "created_at",
+            "chat_sessions": "created_at",
+            "chat_messages": "created_at",
+        }
+        for table, column in timestamp_columns.items():
+            info = conn.execute("PRAGMA table_info(%s)" % table).fetchall()
+            column_type = next(row[2] for row in info if row[1] == column)
+            assert column_type == "BIGINT"
+
+
 def test_expired_token_rejected():
     token = jwt_lib.encode(
         {"uid": 1, "exp": int(time.time()) - 10}, auth.SECRET, algorithm="HS256"

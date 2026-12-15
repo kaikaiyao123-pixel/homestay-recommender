@@ -1,5 +1,6 @@
 """民宿推荐系统 API 入口。"""
 
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -10,8 +11,11 @@ from pydantic import BaseModel, Field
 
 from app import auth
 from app.agent import AgentRecommendation, run_agent
+from app.chat import ChatResponse, run_chat
 from app.database import (
+    append_chat_message,
     count_bookings,
+    create_chat_session,
     create_user,
     ensure_inventory,
     get_all_available_rooms,
@@ -19,9 +23,11 @@ from app.database import (
     get_user_by_name,
     init_db,
     load_all_feedback,
+    load_chat_history,
     load_feedback,
     migrate_guest_feedback,
     save_feedback,
+    session_belongs_to,
     try_book_room,
     user_exists,
 )
@@ -273,6 +279,42 @@ def post_booking(request: Request, payload: BookingRequest):
 def get_bookings_count(listing_id: int | None = None):
     """预订流水条数（运营/验收用）。"""
     return {"count": count_bookings(listing_id)}
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=1000)
+    session_id: str = Field(default="", description="留空则新建会话")
+    client_id: str = Field(default="anonymous", description="游客标识，登录后由 token 决定")
+
+
+@app.post("/api/chat", response_model=ChatResponse)
+def post_chat(request: Request, payload: ChatRequest):
+    """智能客服：自然语言对话，客服可查房源/余量/反馈但不会替用户预订。"""
+    client_id = resolve_client_id(request, payload.client_id)
+
+    session_id = payload.session_id.strip()
+    if session_id:
+        # 会话归属校验：不允许跨用户读写对话
+        if not session_belongs_to(session_id, client_id):
+            raise HTTPException(status_code=403, detail="会话不存在或无权访问")
+    else:
+        session_id = str(uuid.uuid4())
+        create_chat_session(client_id, session_id)
+
+    history = load_chat_history(session_id)
+    append_chat_message(session_id, "user", payload.message)
+    result = run_chat(payload.message, client_id, history=history, session_id=session_id)
+    append_chat_message(session_id, "assistant", result.reply)
+    return result
+
+
+@app.get("/api/chat/history")
+def get_chat_history(request: Request, session_id: str, client_id: str = "anonymous"):
+    """读取指定会话的对话历史；必须属于当前用户。"""
+    resolved = resolve_client_id(request, client_id)
+    if not session_belongs_to(session_id, resolved):
+        raise HTTPException(status_code=403, detail="会话不存在或无权访问")
+    return {"session_id": session_id, "messages": load_chat_history(session_id)}
 
 
 @app.post("/api/feedback")

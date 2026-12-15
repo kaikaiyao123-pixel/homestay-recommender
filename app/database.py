@@ -88,6 +88,30 @@ def init_db() -> None:
             )
             """
         )
+        # 客服会话：按 client_id 隔离，不同用户互不可见
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS chat_sessions (
+                id TEXT PRIMARY KEY,
+                client_id TEXT NOT NULL,
+                created_at INTEGER NOT NULL DEFAULT 0
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS chat_messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT NOT NULL,
+                role TEXT NOT NULL,
+                content TEXT NOT NULL,
+                created_at INTEGER NOT NULL DEFAULT 0
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON chat_messages(session_id, id)"
+        )
 
 
 # ---------------------------------------------------------------- 房源库存与预订
@@ -314,3 +338,51 @@ def migrate_guest_feedback(guest_client_id: str, user_id: int) -> int:
             (target, guest_client_id),
         )
         return cur.rowcount
+
+
+# ---------------------------------------------------------------- 客服会话
+
+def create_chat_session(client_id: str, session_id: str) -> None:
+    """创建新会话；session_id 由调用方生成（uuid4）。"""
+    init_db()
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO chat_sessions (id, client_id, created_at) VALUES (?, ?, ?)",
+            (session_id, client_id, time.time_ns()),
+        )
+
+
+def session_belongs_to(session_id: str, client_id: str) -> bool:
+    """校验会话归属，防止用户 A 读取用户 B 的对话。"""
+    init_db()
+    with sqlite3.connect(DB_PATH) as conn:
+        row = conn.execute(
+            "SELECT client_id FROM chat_sessions WHERE id = ?", (session_id,)
+        ).fetchone()
+    return row is not None and row[0] == client_id
+
+
+def append_chat_message(session_id: str, role: str, content: str) -> None:
+    """追加一条对话消息（role: user / assistant）。"""
+    init_db()
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute(
+            "INSERT INTO chat_messages (session_id, role, content, created_at) VALUES (?, ?, ?, ?)",
+            (session_id, role, content, time.time_ns()),
+        )
+
+
+def load_chat_history(session_id: str, limit: int = 20) -> list[dict]:
+    """读取会话最近 limit 条消息（按时间正序）。"""
+    init_db()
+    with sqlite3.connect(DB_PATH) as conn:
+        rows = conn.execute(
+            """
+            SELECT role, content FROM (
+                SELECT role, content, id FROM chat_messages
+                WHERE session_id = ? ORDER BY id DESC LIMIT ?
+            ) ORDER BY id ASC
+            """,
+            (session_id, limit),
+        ).fetchall()
+    return [{"role": r[0], "content": r[1]} for r in rows]

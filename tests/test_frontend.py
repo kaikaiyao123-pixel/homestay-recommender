@@ -81,6 +81,19 @@ def test_auth_ui_present():
     assert "'/api/' + authMode" in html, "认证请求端点应随登录/注册模式切换"
 
 
+def test_chat_ui_present():
+    """悬浮客服图标、聊天面板与对话交互元素必须存在。"""
+    html = INDEX.read_text(encoding="utf-8")
+    for marker in [
+        "chat-fab", "chat-panel", "chat-msgs", "chat-form", "chat-input",
+        "chat-quick", "chatSessionId", "/api/chat", "/api/chat/history",
+        "appendChatBubble", "sendChatMessage", "restoreChatHistory",
+    ]:
+        assert marker in html, f"缺少客服 UI 元素: {marker}"
+    # 图标必须是内联 SVG，保持零外部依赖
+    assert 'class="chat-fab"' in html and "<svg" in html, "客服图标应为内联 SVG"
+
+
 def test_booking_ui_present():
     """余量展示与预订交互元素必须存在。"""
     html = INDEX.read_text(encoding="utf-8")

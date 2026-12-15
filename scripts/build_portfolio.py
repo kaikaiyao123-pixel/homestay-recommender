@@ -18,6 +18,7 @@ OUT = ROOT / "docs" / "portfolio.html"
 # GitHub Pages 以 docs/ 为发布源，需要 index.html 作为入口；内容与 portfolio.html 完全一致。
 INDEX = ROOT / "docs" / "index.html"
 SHOT = ROOT / "docs" / "e2e-verified.png"
+SHOT_CHAT = ROOT / "docs" / "e2e-chat-verified.png"
 README = ROOT / "README.md"
 
 # 作品集展示所用仓库。徽章/仓库地址由此派生，避免多处硬编码漂移。
@@ -57,6 +58,7 @@ def test_distribution() -> list[tuple[str, int]]:
         "Agent 与 LLM": ["test_agent.py", "test_agent_api.py", "test_llm.py"],
         "模型层": ["test_item_cf.py", "test_ranking.py"],
         "库存预订": ["test_booking.py"],
+        "智能客服": ["test_chat.py"],
         "前端自检": ["test_frontend.py"],
         "数据模型": ["test_models.py"],
         "CI 与交付": ["test_ci.py", "test_portfolio.py"],
@@ -109,10 +111,16 @@ def build_doc() -> str:
     n_tests = metrics["tests"] or 71
     n_commits = metrics["commits"] or 29
     n_loc = metrics["loc"] or 878
-    shot_b64 = base64.b64encode(SHOT.read_bytes()).decode("ascii") if SHOT.exists() else ""
-    shot_html = (
-        '<img class="shot" src="data:image/png;base64,%s" alt="浏览器端到端验收截图">' % shot_b64
-        if shot_b64 else '<p class="warnnote">截图文件缺失：docs/e2e-verified.png</p>'
+    def embed_shot(path: Path, alt: str, caption: str) -> str:
+        if not path.exists():
+            return '<p class="warnnote">截图文件缺失：%s</p>' % path.name
+        b64 = base64.b64encode(path.read_bytes()).decode("ascii")
+        return '<p class="shot-cap">%s</p><img class="shot" src="data:image/png;base64,%s" alt="%s">' % (
+            caption, b64, alt
+        )
+
+    shot_html = embed_shot(SHOT, "浏览器端到端验收截图", "推荐与反馈流程") + embed_shot(
+        SHOT_CHAT, "智能客服对话验收截图", "智能客服自然语言对话"
     )
 
     toc = "".join(
@@ -210,7 +218,8 @@ td.nw,th.nw{white-space:nowrap}
 .chart{width:100%;height:auto;display:block}
 .codeblk{background:#0f172a;color:#e2e8f0;padding:14px 16px;border-radius:8px;overflow:auto;font-size:13px;line-height:1.5}
 .codeblk code{font-family:Consolas,Monaco,monospace}
-.shot{width:100%;height:auto;border:1px solid var(--border);border-radius:8px;display:block}
+.shot{width:100%;height:auto;border:1px solid var(--border);border-radius:8px;display:block;margin-bottom:18px}
+.shot-cap{font-size:13px;color:var(--muted);margin:16px 0 6px}
 .warnnote{color:#b45309;background:#fef3c7;padding:10px;border-radius:6px}
 .hl{background:#fef3c7;color:#412402;padding:2px 6px;border-radius:4px}
 footer{text-align:center;color:var(--muted);font-size:12px;padding:20px}
@@ -266,6 +275,7 @@ __SECTIONS__
 <li><strong>可插拔模型层</strong>：Ranker 协议 + ItemCF 协同过滤，模型分与规则分融合；不注入模型时行为与纯规则版完全一致。</li>
 <li><strong>大模型 Agent Loop</strong>：思考 → 工具调用 → 观察 → 再决策，真实调用 OpenAI-compatible 大模型；逐轮轨迹可审计，无密钥自动降级为确定性循环，异常安全回退规则推荐。</li>
 <li><strong>并发安全的库存预订</strong>：数据库原子扣减（写锁 + 条件 UPDATE），两人争抢最后一间只有一人成功；多线程测试验证 10 人抢 3 间恰好 3 人成功、绝不超卖。</li>
+<li><strong>大模型智能客服</strong>：悬浮图标发起自然语言对话，客服通过只读工具查询实时房源与余量后给方案；会话按用户隔离、防 Prompt 注入、无密钥离线降级。</li>
 <li><strong>健壮性设计</strong>：预算区间校验、目的地硬约束、冷启动降级、得分裁剪至百分制。</li>
 <li><strong>零依赖前端</strong>：原生 HTML/CSS/JS 单页，卡片插画为内联 SVG，无需构建步骤。</li>
 <li><strong>CI 保障</strong>：GitHub Actions 在 Python 3.11/3.12/3.13 三个版本自动运行测试。</li>
@@ -293,16 +303,17 @@ __SECTIONS__
 <p>反馈调整：收藏 +10、跳过 -5、不喜欢 -30。每个用户对每个房源仅保留最新一条反馈。目的地为硬约束——指定后只考虑该城市房源；若该城市无房源，则降级为按评分排序的热门推荐并提示用户。</p>
 <p>模型层与 Agent 层：Ranker 协议把 ItemCF 协同过滤分（0–1）按 25% 权重融入规则总分。Agent Loop 提供三个工具——检索房源、读取历史反馈、ItemCF 重排，由真实大模型（或离线降级策略）决定调用顺序与最终排序，房源 id 经存在性校验，模型编造的 id 不会进入结果。</p>
 <p>库存预订：每套房源有剩余房间数，预订用 <code>BEGIN IMMEDIATE</code> 加条件 UPDATE 原子扣减，只有真正扣到 1 行的请求才成功，避免"先查再减"在并发下的超卖。售罄返回 409 并携带最新余量，前端据此刷新。</p>
+<p>智能客服：复用大模型客户端与工具循环，客服可查房源、余量、反馈并给方案，但只读不代订；会话存 SQLite 按用户隔离，用户输入作为数据防注入，无密钥时关键词降级离线可用。</p>
 """
 
     bodies["quality"] = """
 <p>__N_TESTS__ 项自动化测试的分布如下（数据来自实际 pytest 收集结果）：</p>
 """ + bars_svg + """
-<p>覆盖数据模型校验、推荐算法边界、API 契约、JWT 认证与用户隔离、反馈幂等、模型层、大模型客户端（mock HTTP 验证真实请求结构）、Agent Loop 轮数上限与降级路径、库存并发抢房（多线程 + HTTP 双层验证不超卖）、前端自检与 CI 配置自检。反滥用断言会自动比对 README 声明的测试数与 commit 数，一旦不同步即失败。</p>
+<p>覆盖数据模型校验、推荐算法边界、API 契约、JWT 认证与用户隔离、反馈幂等、模型层、大模型客户端（mock HTTP 验证真实请求结构）、Agent Loop 轮数上限与降级路径、库存并发抢房（多线程 + HTTP 双层验证不超卖）、智能客服（工具调用、会话隔离、Prompt 注入防护、离线降级）、前端自检与 CI 配置自检。反滥用断言会自动比对 README 声明的测试数与 commit 数，一旦不同步即失败。</p>
 """
 
     bodies["evidence"] = """
-<p>以下截图来自真实浏览器端到端验收：选择“大理”并勾选“湖景 / 文艺”标签后返回 4 套推荐，卡片按标签渲染对应 SVG 场景插画。</p>
+<p>以下截图来自真实浏览器端到端验收。第一张：选择“大理”并勾选“湖景 / 文艺”标签后返回推荐，卡片按标签渲染对应 SVG 场景插画。第二张：点击右下角客服图标，用自然语言提问后客服查询真实房源并给出方案。</p>
 """ + shot_html + """
 <p>验收流程覆盖：填写偏好、生成推荐、收藏反馈写入、房源详情弹窗、刷新后按钮状态保持。浏览器控制台为零错误。前端另提供「AI 深度推荐」入口：调用 Agent 端点后逐轮展示思考、工具名与观察结果，并标明由真实大模型还是离线启发式策略驱动。</p>
 """
@@ -412,7 +423,7 @@ def check(doc: str) -> list[str]:
 
     required = [
         "民宿房源智能推荐系统", "独立 commit", "自动化测试",
-        "目的地匹配", "反馈幂等", "冷启动降级", "JWT", "Agent Loop", "并发安全的库存预订", "超卖",
+        "目的地匹配", "反馈幂等", "冷启动降级", "JWT", "Agent Loop", "并发安全的库存预订", "超卖", "大模型智能客服", "Prompt 注入",
         "data:image/png;base64,", "pytest tests/ -q",
         REPO_URL,  # 仓库入口不可缺失，否则作品集无法引导到源码
         PAGES_URL,  # 在线展示入口不可缺失
@@ -443,6 +454,7 @@ def reverse_test() -> int:
         ("删除在线入口", lambda d: d.replace(PAGES_URL, "REMOVED")),
         ("删除 Agent Loop 内容", lambda d: d.replace("Agent Loop", "已移除该项")),
         ("删除库存预订内容", lambda d: d.replace("并发安全的库存预订", "已移除该项")),
+        ("删除智能客服内容", lambda d: d.replace("大模型智能客服", "已移除该项")),
         ("制造悬空锚点", lambda d: d.replace('href="#algorithm"', 'href="#nonexistent"', 1)),
     ]
     failures = []

@@ -24,13 +24,14 @@
 - **冷启动降级**：目的地无匹配房源时推荐热门房源并提示，不返回空白结果
 - **种子数据**：40 条房源，覆盖 10 个目的地、20 个风格标签
 - **库存与预订**：每套房源有剩余房间数，卡片/详情/推荐实时展示；预订用数据库原子扣减，两人争抢最后一间只有一人成功，绝不超卖
+- **智能客服**：右下角悬浮图标发起自然语言对话，客服可查房源/余量/反馈并给具体方案；只读不代订，会话按用户隔离，无密钥时离线降级
 
 ## 技术栈
 
 - 后端：Python 3.13 + FastAPI + SQLite + PyJWT
 - 前端：原生 HTML/CSS/JS 单页（零构建、零外部依赖）
 - 认证：JWT（HS256）+ pbkdf2_hmac 加盐哈希（200000 轮）+ 恒定时间比较
-- 测试：pytest + FastAPI TestClient（146 项，含 CI 配置自检）
+- 测试：pytest + FastAPI TestClient（161 项，含 CI 配置自检）
 - CI：GitHub Actions，push/PR 时在 Python 3.11/3.12/3.13 三个版本自动跑测试
 
 ## 启动
@@ -56,7 +57,7 @@ http://localhost:8000
 pytest tests/ -q
 ```
 
-当前共 146 项测试，覆盖数据模型、推荐算法、API 接口、用户隔离、反馈幂等性、输入校验、冷启动降级、JWT 认证、游客迁移、模型层、大模型客户端、Agent Loop、库存并发预订、前端自检、CI 配置自检、作品集交付物自检。
+当前共 161 项测试，覆盖数据模型、推荐算法、API 接口、用户隔离、反馈幂等性、输入校验、冷启动降级、JWT 认证、游客迁移、模型层、大模型客户端、Agent Loop、库存并发预订、智能客服、前端自检、CI 配置自检、作品集交付物自检。
 
 ## API 一览
 
@@ -74,6 +75,8 @@ pytest tests/ -q
 | POST | `/api/recommend-agent` | 大模型 Agent Loop 推荐，返回 `recommendations` + `agent_trace` + `mode`/`llm_used`/`rounds`/`fallback` |
 | POST | `/api/bookings` | 预订一间房，原子扣减库存；售罄返回 409 |
 | GET | `/api/bookings/count` | 预订流水条数（可按 `listing_id` 过滤） |
+| POST | `/api/chat` | 智能客服对话，返回 `reply`/`session_id`/`mode`/`tools_used` |
+| GET | `/api/chat/history` | 读取客服会话历史（需 `session_id` + `client_id`，按身份隔离） |
 | POST | `/api/feedback` | 记录反馈（身份以 token 为准） |
 | GET | `/api/feedback` | 查看反馈（带 token 查当前用户，否则按 `client_id`） |
 
@@ -122,6 +125,12 @@ export LLM_MODEL="deepseek-chat"
 
 `tests/test_booking.py` 用多线程 Barrier 对齐发起请求，验证：库存 1 间时 2 人争抢只有 1 人成功；库存 3 间时 10 人抢恰好 3 人成功、余量归零、流水恰好 3 条。失败请求返回 409 并携带最新余量，前端据此刷新卡片状态。
 
+## 智能客服
+
+右下角悬浮图标打开聊天面板，用户用自然语言提问。客服复用 `app/llm.py` 与 Agent 的工具循环，拥有四个**只读**工具：房源检索（含实时余量）、历史反馈、偏好推荐、预订流水。它会先查真实数据再作答，例如"大理洱海边白族院落还剩 2 间，符合湖景偏好，建议点击卡片预订"。
+
+安全边界：客服不执行预订等写操作，只给信息并引导用户点击按钮；用户输入始终作为数据传入，System Prompt 明确防 Prompt 注入；会话存 SQLite 并按 `client_id` 隔离，用户 A 无法读写用户 B 的对话（403）。未配置 `LLM_API_KEY` 时用关键词规则驱动同一套工具循环，离线也能工作。
+
 **健壮性处理：**
 - 预算区间校验：`budget_min` 不得大于 `budget_max`，否则返回 422
 - 冷启动降级：目的地无匹配房源时，返回不限目的地的热门房源（按评分降序），结果标记 `degraded=true` 并给出提示
@@ -133,7 +142,7 @@ export LLM_MODEL="deepseek-chat"
 
 ## 项目亮点（作品集）
 
-- **完整的工程闭环**：每个功能模块独立 commit + 配套测试，共 38 个 commit，146 项测试全绿
+- **完整的工程闭环**：每个功能模块独立 commit + 配套测试，共 39 个 commit，161 项测试全绿
 - **可审计的 AI 决策**：Agent loop 逐轮记录思考与工具观察，真实大模型与离线降级两条路径共用同一套循环，异常一律降级不 500
 - **可解释推荐**：每条推荐附具体理由，并优先展示反馈相关的降权/加权原因
 - **健壮性设计**：用户隔离、反馈幂等、预算校验、冷启动降级，覆盖真实边界场景

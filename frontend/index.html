@@ -78,6 +78,27 @@ button.submit.ai:hover { background: #6d28d9; }
 .agent-step b { color: #5b21b6; }
 .agent-step .thought { color: #4c1d95; }
 .agent-step .obs { color: #6b7280; font-family: ui-monospace, monospace; font-size: 11px; word-break: break-all; }
+.chat-fab { position: fixed; right: 22px; bottom: 22px; width: 56px; height: 56px; border-radius: 50%; border: none; background: #2563eb; color: #fff; cursor: pointer; box-shadow: 0 4px 16px rgba(37,99,235,.4); z-index: 20; display: flex; align-items: center; justify-content: center; }
+.chat-fab:hover { background: #1d4ed8; }
+.chat-fab svg { width: 28px; height: 28px; }
+.chat-panel { position: fixed; right: 22px; bottom: 88px; width: 360px; max-width: calc(100vw - 44px); height: 460px; max-height: calc(100vh - 120px); background: #fff; border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 8px 32px rgba(0,0,0,.16); z-index: 20; display: flex; flex-direction: column; overflow: hidden; }
+.chat-panel[hidden] { display: none; }
+.chat-head { background: var(--primary); color: #fff; padding: 12px 14px; font-size: 15px; font-weight: 500; display: flex; align-items: center; justify-content: space-between; }
+.chat-head .close { background: none; border: none; color: #fff; font-size: 20px; cursor: pointer; line-height: 1; }
+.chat-msgs { flex: 1; overflow-y: auto; padding: 14px; background: #f9fafb; }
+.chat-msg { margin-bottom: 12px; display: flex; }
+.chat-msg.user { justify-content: flex-end; }
+.chat-msg .bubble { max-width: 82%; padding: 9px 12px; border-radius: 12px; font-size: 13px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; }
+.chat-msg.user .bubble { background: var(--primary); color: #fff; border-bottom-right-radius: 3px; }
+.chat-msg.assistant .bubble { background: #fff; border: 1px solid var(--border); border-bottom-left-radius: 3px; }
+.chat-quick { padding: 8px 14px 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.chat-quick button { font-size: 11px; padding: 4px 9px; border: 1px solid var(--border); border-radius: 999px; background: #fff; color: var(--muted); cursor: pointer; }
+.chat-quick button:hover { border-color: var(--primary); color: var(--primary); }
+.chat-input-row { display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--border); }
+.chat-input-row input { flex: 1; padding: 8px 10px; font-size: 13px; }
+.chat-input-row button { padding: 8px 14px; font-size: 13px; border: none; border-radius: 8px; background: var(--primary); color: #fff; cursor: pointer; }
+.chat-input-row button:disabled { opacity: .6; cursor: not-allowed; }
+.chat-mode { font-size: 10px; opacity: .8; font-weight: 400; margin-left: 6px; }
 </style>
 </head>
 <body>
@@ -153,6 +174,27 @@ button.submit.ai:hover { background: #6d28d9; }
     </form>
   </div>
 </div>
+<button class="chat-fab" id="chat-fab" title="智能客服" aria-label="打开智能客服">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+</button>
+<div class="chat-panel" id="chat-panel" hidden>
+  <div class="chat-head">
+    <span>智能客服 <span class="chat-mode" id="chat-mode"></span></span>
+    <button class="close" id="chat-close" aria-label="关闭">&times;</button>
+  </div>
+  <div class="chat-msgs" id="chat-msgs">
+    <div class="chat-msg assistant"><div class="bubble">你好！我是民宿助手，可以帮你找房源、查价格与余量、给推荐方案。试试问我「推荐大理的湖景房」。</div></div>
+  </div>
+  <div class="chat-quick" id="chat-quick">
+    <button type="button">推荐大理的湖景房</button>
+    <button type="button">有哪些亲子房源</button>
+    <button type="button">帮我推荐性价比高的</button>
+  </div>
+  <form class="chat-input-row" id="chat-form">
+    <input type="text" id="chat-input" placeholder="输入你的问题..." maxlength="500" autocomplete="off">
+    <button type="submit" id="chat-send">发送</button>
+  </form>
+</div>
 <script>
 const selectedTags = new Set();
 const ACTION_LABELS = { favorite: '收藏', skip: '跳过', dislike: '不喜欢' };
@@ -196,6 +238,9 @@ function getToken() {
 function setToken(token) {
   if (token) window.localStorage.setItem('homestay_token', token);
   else window.localStorage.removeItem('homestay_token');
+  // 身份切换后旧会话归属失效，清空客服会话避免 403
+  chatSessionId = '';
+  window.localStorage.removeItem('homestay_chat_session');
   updateAuthBar();
 }
 
@@ -508,8 +553,89 @@ document.getElementById('auth-form').addEventListener('submit', async function (
   }
 });
 
+// ---------------- 智能客服 ----------------
+let chatSessionId = window.localStorage.getItem('homestay_chat_session') || '';
+const chatPanel = document.getElementById('chat-panel');
+const chatMsgs = document.getElementById('chat-msgs');
+
+function appendChatBubble(role, text) {
+  const wrap = document.createElement('div');
+  wrap.className = 'chat-msg ' + role;
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble';
+  bubble.textContent = text;
+  wrap.appendChild(bubble);
+  chatMsgs.appendChild(wrap);
+  chatMsgs.scrollTop = chatMsgs.scrollHeight;
+}
+
+async function restoreChatHistory() {
+  if (!chatSessionId) return;
+  try {
+    const resp = await fetch('/api/chat/history?session_id=' + encodeURIComponent(chatSessionId) + '&client_id=' + encodeURIComponent(getClientId()), {
+      headers: authHeaders()
+    });
+    if (!resp.ok) return;
+    const data = await resp.json();
+    // 保留欢迎语，替换为真实历史
+    chatMsgs.innerHTML = '';
+    (data.messages || []).forEach(function (m) { appendChatBubble(m.role, m.content); });
+  } catch (e) { /* 历史加载失败不影响新对话 */ }
+}
+
+document.getElementById('chat-fab').addEventListener('click', function () {
+  chatPanel.hidden = !chatPanel.hidden;
+  if (!chatPanel.hidden) {
+    document.getElementById('chat-input').focus();
+    if (chatSessionId) restoreChatHistory();
+  }
+});
+document.getElementById('chat-close').addEventListener('click', function () {
+  chatPanel.hidden = true;
+});
+
+async function sendChatMessage(text) {
+  const input = document.getElementById('chat-input');
+  const send = document.getElementById('chat-send');
+  const message = (text || input.value).trim();
+  if (!message) return;
+  appendChatBubble('user', message);
+  input.value = '';
+  send.disabled = true;
+  send.textContent = '...';
+  try {
+    const payload = { message: message, session_id: chatSessionId, client_id: getClientId() };
+    const resp = await fetch('/api/chat', {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, authHeaders()),
+      body: JSON.stringify(payload)
+    });
+    if (!resp.ok) throw new Error('请求失败');
+    const data = await resp.json();
+    chatSessionId = data.session_id;
+    window.localStorage.setItem('homestay_chat_session', chatSessionId);
+    appendChatBubble('assistant', data.reply);
+    const labels = { llm: '大模型', heuristic: '离线助手', fallback: '降级回复' };
+    document.getElementById('chat-mode').textContent = '· ' + (labels[data.mode] || data.mode);
+  } catch (e) {
+    appendChatBubble('assistant', '抱歉，连接失败，请稍后重试。');
+  } finally {
+    send.disabled = false;
+    send.textContent = '发送';
+  }
+}
+
+document.getElementById('chat-form').addEventListener('submit', function (e) {
+  e.preventDefault();
+  sendChatMessage();
+});
+document.getElementById('chat-quick').addEventListener('click', function (e) {
+  if (e.target.tagName === 'BUTTON') sendChatMessage(e.target.textContent);
+});
+
 updateAuthBar();
 loadOptions();
+restoreChatHistory();
 </script>
 </body>
 </html>

@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 700" width="680" height="700" font-family="'PingFang SC','Microsoft YaHei',system-ui,sans-serif">
+<rect width="680" height="700" fill="#ffffff"/>
+<text x="40" y="26" font-size="12" font-weight="500" fill="#6b7280">民宿推荐系统 · 实体关系图（ER）</text>
+
+<!-- listing 外部实体 -->
+<rect x="245" y="44" width="190" height="72" rx="10" fill="#F1EFE8" stroke="#888780" stroke-width="0.5"/>
+<text x="257" y="64" font-size="12" font-weight="500" fill="#2C2C2A">listing · 房源目录（外部）</text>
+<line x1="245" y1="72" x2="435" y2="72" stroke="#888780" stroke-width="0.5" opacity="0.4"/>
+<text x="257" y="90" font-size="11" font-family="Consolas,monospace" fill="#2C2C2A">id  <tspan font-weight="600">PK</tspan></text>
+<text x="257" y="108" font-size="11" fill="#5F5E5A">seed.py 提供 40 套 · 非数据库表</text>
+
+<!-- 蓝虚线: listing_id 关联 -->
+<path d="M300 116 L125 170" fill="none" stroke="#185FA5" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#aBlue)"/>
+<path d="M340 116 L340 170" fill="none" stroke="#185FA5" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#aBlue)"/>
+<path d="M380 116 L555 170" fill="none" stroke="#185FA5" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#aBlue)"/>
+<text x="205" y="146" font-size="9.5" fill="#185FA5">listing_id</text>
+<text x="346" y="146" font-size="9.5" fill="#185FA5">listing_id</text>
+<text x="470" y="146" font-size="9.5" fill="#185FA5">listing_id</text>
+
+<!-- inventory -->
+<rect x="30" y="170" width="190" height="92" rx="10" fill="#FAEEDA" stroke="#854F0B" stroke-width="0.5"/>
+<text x="42" y="190" font-size="12" font-weight="500" fill="#412402">inventory · 库存</text>
+<line x1="30" y1="198" x2="220" y2="198" stroke="#854F0B" stroke-width="0.5" opacity="0.4"/>
+<text x="42" y="216" font-size="11" font-family="Consolas,monospace" fill="#412402">listing_id  <tspan font-weight="600">PK</tspan></text>
+<text x="42" y="234" font-size="11" font-family="Consolas,monospace" fill="#412402">available_rooms</text>
+<text x="42" y="252" font-size="10.5" fill="#854F0B">初始 3 间 · 原子扣减</text>
+
+<!-- feedback -->
+<rect x="245" y="170" width="190" height="124" rx="10" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/>
+<text x="257" y="190" font-size="12" font-weight="500" fill="#04342c">feedback · 用户反馈</text>
+<line x1="245" y1="198" x2="435" y2="198" stroke="#0F6E56" stroke-width="0.5" opacity="0.4"/>
+<text x="257" y="216" font-size="11" font-family="Consolas,monospace" fill="#04342c">id  <tspan font-weight="600">PK</tspan></text>
+<text x="257" y="234" font-size="11" font-family="Consolas,monospace" fill="#04342c">listing_id</text>
+<text x="257" y="252" font-size="11" font-family="Consolas,monospace" fill="#04342c">client_id</text>
+<text x="257" y="270" font-size="11" font-family="Consolas,monospace" fill="#04342c">action / reason</text>
+<text x="257" y="288" font-size="10" font-family="Consolas,monospace" fill="#0F6E56">UQ(client_id, listing_id)</text>
+
+<!-- bookings -->
+<rect x="460" y="170" width="190" height="110" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text x="472" y="190" font-size="12" font-weight="500" fill="#042C53">bookings · 预订流水</text>
+<line x1="460" y1="198" x2="650" y2="198" stroke="#185FA5" stroke-width="0.5" opacity="0.4"/>
+<text x="472" y="216" font-size="11" font-family="Consolas,monospace" fill="#042C53">id  <tspan font-weight="600">PK</tspan></text>
+<text x="472" y="234" font-size="11" font-family="Consolas,monospace" fill="#042C53">listing_id</text>
+<text x="472" y="252" font-size="11" font-family="Consolas,monospace" fill="#042C53">client_id</text>
+<text x="472" y="270" font-size="11" font-family="Consolas,monospace" fill="#042C53">created_at</text>
+
+<!-- 绿虚线: client_id 关联 -->
+<path d="M300 294 L300 350" fill="none" stroke="#0F6E56" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#aGreen)"/>
+<path d="M505 280 L435 380" fill="none" stroke="#0F6E56" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#aGreen)"/>
+<path d="M290 460 L190 520" fill="none" stroke="#0F6E56" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#aGreen)"/>
+<text x="306" y="326" font-size="9.5" fill="#0F6E56">client_id</text>
+<text x="470" y="330" font-size="9.5" fill="#0F6E56">client_id</text>
+<text x="208" y="494" font-size="9.5" fill="#0F6E56">client_id</text>
+
+<!-- users -->
+<rect x="245" y="350" width="190" height="110" rx="10" fill="#EEEDFE" stroke="#534AB7" stroke-width="0.5"/>
+<text x="257" y="370" font-size="12" font-weight="500" fill="#26215C">users · 用户</text>
+<line x1="245" y1="378" x2="435" y2="378" stroke="#534AB7" stroke-width="0.5" opacity="0.4"/>
+<text x="257" y="396" font-size="11" font-family="Consolas,monospace" fill="#26215C">id  <tspan font-weight="600">PK</tspan></text>
+<text x="257" y="414" font-size="11" font-family="Consolas,monospace" fill="#26215C">username  <tspan font-weight="600">UQ</tspan></text>
+<text x="257" y="432" font-size="11" font-family="Consolas,monospace" fill="#26215C">password_hash</text>
+<text x="257" y="450" font-size="11" font-family="Consolas,monospace" fill="#26215C">created_at</text>
+
+<!-- chat_sessions -->
+<rect x="90" y="520" width="200" height="92" rx="10" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/>
+<text x="102" y="540" font-size="12" font-weight="500" fill="#04342c">chat_sessions · 会话</text>
+<line x1="90" y1="548" x2="290" y2="548" stroke="#0F6E56" stroke-width="0.5" opacity="0.4"/>
+<text x="102" y="566" font-size="11" font-family="Consolas,monospace" fill="#04342c">id  TEXT  <tspan font-weight="600">PK</tspan></text>
+<text x="102" y="584" font-size="11" font-family="Consolas,monospace" fill="#04342c">client_id</text>
+<text x="102" y="602" font-size="11" font-family="Consolas,monospace" fill="#04342c">created_at</text>
+
+<!-- 紫虚线: session_id 1:N -->
+<path d="M290 566 L390 566" fill="none" stroke="#534AB7" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#aPurple)"/>
+<text x="340" y="558" font-size="9.5" fill="#534AB7" text-anchor="middle">session_id · 1:N</text>
+
+<!-- chat_messages -->
+<rect x="390" y="520" width="200" height="124" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text x="402" y="540" font-size="12" font-weight="500" fill="#042C53">chat_messages · 消息</text>
+<line x1="390" y1="548" x2="590" y2="548" stroke="#185FA5" stroke-width="0.5" opacity="0.4"/>
+<text x="402" y="566" font-size="11" font-family="Consolas,monospace" fill="#042C53">id  <tspan font-weight="600">PK</tspan></text>
+<text x="402" y="584" font-size="11" font-family="Consolas,monospace" fill="#042C53">session_id</text>
+<text x="402" y="602" font-size="11" font-family="Consolas,monospace" fill="#042C53">role / content</text>
+<text x="402" y="620" font-size="11" font-family="Consolas,monospace" fill="#042C53">created_at</text>
+<text x="402" y="638" font-size="10" font-family="Consolas,monospace" fill="#185FA5">INDEX(session_id, id)</text>
+
+<!-- 图例 -->
+<rect x="40" y="656" width="600" height="42" rx="8" fill="#F1EFE8" stroke="#888780" stroke-width="0.5"/>
+<text x="52" y="673" font-size="10.5" fill="#5F5E5A">虚线 = 应用层逻辑关联（无物理外键）　｜　PK 主键 · UQ 唯一</text>
+<text x="52" y="690" font-size="10.5" fill="#5F5E5A">关联键：<tspan fill="#185FA5">蓝 listing_id</tspan> · <tspan fill="#0F6E56">绿 client_id（u_&lt;id&gt; / anonymous）</tspan> · <tspan fill="#534AB7">紫 session_id</tspan></text>
+
+<defs>
+<marker id="aBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+<path d="M2 1L8 5L2 9" fill="none" stroke="#185FA5" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</marker>
+<marker id="aGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+<path d="M2 1L8 5L2 9" fill="none" stroke="#0F6E56" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</marker>
+<marker id="aPurple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+<path d="M2 1L8 5L2 9" fill="none" stroke="#534AB7" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</marker>
+</defs>
+</svg>

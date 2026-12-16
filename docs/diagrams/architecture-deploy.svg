@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 520" width="680" height="520" font-family="'PingFang SC','Microsoft YaHei',system-ui,sans-serif">
+<rect width="680" height="520" fill="#ffffff"/>
+<text x="40" y="24" font-size="12" font-weight="500" fill="#6b7280">民宿推荐系统 · 部署架构</text>
+
+<rect x="250" y="40" width="180" height="46" rx="10" fill="#F1EFE8" stroke="#888780" stroke-width="0.5"/>
+<text x="340" y="63" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="500" fill="#2C2C2A">用户浏览器</text>
+
+<line x1="340" y1="86" x2="340" y2="112" stroke="#888780" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="352" y="103" font-size="11" fill="#5F5E5A">HTTP</text>
+
+<rect x="50" y="116" width="580" height="112" rx="18" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/>
+<text x="70" y="138" font-size="12" font-weight="500" fill="#04342c">前端容器 · Nginx :8080</text>
+<rect x="68" y="150" width="172" height="62" rx="8" fill="#ffffff" stroke="#0F6E56" stroke-width="0.5"/>
+<text x="154" y="174" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="500" fill="#04342c">静态单页</text>
+<text x="154" y="194" text-anchor="middle" dominant-baseline="central" font-size="11" fill="#0F6E56">index.html</text>
+<rect x="254" y="150" width="172" height="62" rx="8" fill="#ffffff" stroke="#0F6E56" stroke-width="0.5"/>
+<text x="340" y="174" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="500" fill="#04342c">API 基址注入</text>
+<text x="340" y="194" text-anchor="middle" dominant-baseline="central" font-size="11" fill="#0F6E56">config.js</text>
+<rect x="440" y="150" width="172" height="62" rx="8" fill="#ffffff" stroke="#0F6E56" stroke-width="0.5"/>
+<text x="526" y="174" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="500" fill="#04342c">客服交互 UI</text>
+<text x="526" y="194" text-anchor="middle" dominant-baseline="central" font-size="11" fill="#0F6E56">悬浮图标/面板</text>
+
+<line x1="340" y1="228" x2="340" y2="256" stroke="#888780" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="352" y="246" font-size="11" fill="#5F5E5A">跨域 REST API · CORS</text>
+
+<rect x="50" y="260" width="580" height="152" rx="18" fill="#EEEDFE" stroke="#534AB7" stroke-width="0.5"/>
+<text x="70" y="282" font-size="12" font-weight="500" fill="#26215C">后端容器 · FastAPI :8000 · 纯 API 模式</text>
+<rect x="68" y="292" width="544" height="40" rx="8" fill="#ffffff" stroke="#534AB7" stroke-width="0.5"/>
+<text x="340" y="312" text-anchor="middle" dominant-baseline="central" font-size="12" fill="#26215C">16 个 REST 端点 · 房源 / 推荐 / 预订 / 客服 / 认证 / 反馈</text>
+<rect x="68" y="344" width="128" height="54" rx="8" fill="#ffffff" stroke="#534AB7" stroke-width="0.5"/>
+<text x="132" y="364" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="500" fill="#26215C">规则推荐</text>
+<text x="132" y="382" text-anchor="middle" dominant-baseline="central" font-size="11" fill="#534AB7">可解释评分</text>
+<rect x="210" y="344" width="128" height="54" rx="8" fill="#ffffff" stroke="#534AB7" stroke-width="0.5"/>
+<text x="274" y="364" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="500" fill="#26215C">模型层</text>
+<text x="274" y="382" text-anchor="middle" dominant-baseline="central" font-size="11" fill="#534AB7">ItemCF 融合</text>
+<rect x="352" y="344" width="128" height="54" rx="8" fill="#ffffff" stroke="#534AB7" stroke-width="0.5"/>
+<text x="416" y="364" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="500" fill="#26215C">Agent Loop</text>
+<text x="416" y="382" text-anchor="middle" dominant-baseline="central" font-size="11" fill="#534AB7">工具调用决策</text>
+<rect x="494" y="344" width="118" height="54" rx="8" fill="#ffffff" stroke="#534AB7" stroke-width="0.5"/>
+<text x="553" y="364" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="500" fill="#26215C">JWT + 客服</text>
+<text x="553" y="382" text-anchor="middle" dominant-baseline="central" font-size="11" fill="#534AB7">隔离 / 对话</text>
+
+<line x1="340" y1="412" x2="340" y2="438" stroke="#888780" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="352" y="428" font-size="11" fill="#5F5E5A">SQLAlchemy Core</text>
+
+<rect x="90" y="442" width="230" height="58" rx="10" fill="#FAEEDA" stroke="#854F0B" stroke-width="0.5"/>
+<text x="205" y="464" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="500" fill="#412402">PostgreSQL 16</text>
+<text x="205" y="484" text-anchor="middle" dominant-baseline="central" font-size="11" fill="#854F0B">生产 · 命名卷 pgdata</text>
+<rect x="360" y="442" width="230" height="58" rx="10" fill="#F1EFE8" stroke="#888780" stroke-width="0.5"/>
+<text x="475" y="464" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="500" fill="#2C2C2A">SQLite 文件</text>
+<text x="475" y="484" text-anchor="middle" dominant-baseline="central" font-size="11" fill="#5F5E5A">本地 / 测试 · 零配置</text>
+
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+<path d="M2 1L8 5L2 9" fill="none" stroke="#888780" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</marker>
+</defs>
+</svg>

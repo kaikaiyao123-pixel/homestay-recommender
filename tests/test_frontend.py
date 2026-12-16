@@ -73,12 +73,15 @@ def test_jwt_token_sent_in_requests():
 
 
 def test_auth_ui_present():
-    """登录注册入口与表单必须存在。"""
+    """主页登录注册入口跳转到独立页，退出与认证头仍在本页。"""
     html = INDEX.read_text(encoding="utf-8")
-    for marker in ["login-open", "register-open", "logout-btn", "auth-form", "auth-modal", "authHeaders"]:
+    for marker in ["login-open", "register-open", "logout-btn", "authHeaders"]:
         assert marker in html, f"缺少认证 UI 元素: {marker}"
-    # 登录注册共用动态端点 /api/ + authMode（login/register）
-    assert "'/api/' + authMode" in html, "认证请求端点应随登录/注册模式切换"
+    # 登录/注册入口跳转到独立登录页，通过 mode 参数区分两种模式
+    assert "login.html?mode=login" in html, "登录入口应跳转独立登录页"
+    assert "login.html?mode=register" in html, "注册入口应跳转独立登录页"
+    # 弹窗与页内表单已迁移，主页不应再残留旧实现
+    assert "auth-modal" not in html, "主页不应残留登录弹窗"
 
 
 def test_chat_ui_present():

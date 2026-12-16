@@ -24,11 +24,9 @@ header h1 { margin: 0 0 6px; font-size: 24px; }
 header p { margin: 0; opacity: .9; font-size: 14px; }
 .auth-bar { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-bottom: 12px; }
 .auth-status { font-size: 13px; opacity: .92; margin-right: auto; }
-button.auth-btn { background: #fff; color: var(--primary); border: none; border-radius: 6px; padding: 6px 14px; font-size: 13px; cursor: pointer; }
-button.auth-btn.ghost { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.7); }
-button.auth-btn:hover { opacity: .85; }
-.auth-modal-content { max-width: 380px; }
-.auth-error { color: #dc2626; font-size: 13px; margin: 8px 0; }
+.auth-btn { background: #fff; color: var(--primary); border: 1px solid transparent; border-radius: 6px; padding: 6px 14px; font-size: 13px; cursor: pointer; text-decoration: none; display: inline-block; }
+.auth-btn.ghost { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.7); }
+.auth-btn:hover { opacity: .85; }
 main { max-width: 1080px; margin: 24px auto; padding: 0 16px; }
 .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 24px; margin-bottom: 24px; }
 .panel h2 { margin: 0 0 18px; font-size: 18px; }
@@ -105,8 +103,8 @@ button.submit.ai:hover { background: #6d28d9; }
 <header>
   <div class="auth-bar" id="auth-bar">
     <span id="auth-status" class="auth-status">游客模式</span>
-    <button type="button" class="auth-btn" id="login-open">登录</button>
-    <button type="button" class="auth-btn ghost" id="register-open">注册</button>
+    <a href="login.html?mode=login" class="auth-btn" id="login-open">登录</a>
+    <a href="login.html?mode=register" class="auth-btn ghost" id="register-open">注册</a>
     <button type="button" class="auth-btn ghost" id="logout-btn" hidden>退出</button>
   </div>
   <h1>民宿房源智能推荐</h1>
@@ -154,24 +152,6 @@ button.submit.ai:hover { background: #6d28d9; }
   <div class="modal-content">
     <button class="close" id="modal-close">&times;</button>
     <div id="modal-body"></div>
-  </div>
-</div>
-<div class="modal" id="auth-modal" hidden>
-  <div class="modal-content auth-modal-content">
-    <button class="close" id="auth-modal-close">&times;</button>
-    <h2 id="auth-modal-title">登录</h2>
-    <form id="auth-form">
-      <div class="field">
-        <label for="auth-username">用户名</label>
-        <input type="text" id="auth-username" autocomplete="username" required minlength="3">
-      </div>
-      <div class="field">
-        <label for="auth-password">密码</label>
-        <input type="password" id="auth-password" autocomplete="current-password" required minlength="6">
-      </div>
-      <p class="auth-error" id="auth-error" hidden></p>
-      <button type="submit" class="submit" id="auth-submit">登录</button>
-    </form>
   </div>
 </div>
 <button class="chat-fab" id="chat-fab" title="智能客服" aria-label="打开智能客服">
@@ -527,58 +507,12 @@ document.getElementById('modal-close').addEventListener('click', function () {
   document.getElementById('modal').hidden = true;
 });
 
-let authMode = 'login';
-function openAuth(mode) {
-  authMode = mode;
-  document.getElementById('auth-modal-title').textContent = mode === 'login' ? '登录' : '注册';
-  document.getElementById('auth-submit').textContent = mode === 'login' ? '登录' : '注册';
-  document.getElementById('auth-error').hidden = true;
-  document.getElementById('auth-modal').hidden = false;
-}
-document.getElementById('login-open').addEventListener('click', function () { openAuth('login'); });
-document.getElementById('register-open').addEventListener('click', function () { openAuth('register'); });
-document.getElementById('auth-modal-close').addEventListener('click', function () {
-  document.getElementById('auth-modal').hidden = true;
-});
+// 登录/注册已迁移到独立页面 login.html（顶部按钮为跳转链接）。
+// 退出后由本页重新加载访客身份的反馈；登录成功跳回本页时 bootstrap 会重载登录身份数据。
 document.getElementById('logout-btn').addEventListener('click', function () {
   setToken('');
   userFeedback = {};
   loadUserFeedback().then(function (map) { userFeedback = map; });
-});
-
-document.getElementById('auth-form').addEventListener('submit', async function (event) {
-  event.preventDefault();
-  const errBox = document.getElementById('auth-error');
-  errBox.hidden = true;
-  const submit = document.getElementById('auth-submit');
-  submit.disabled = true;
-  const payload = {
-    username: document.getElementById('auth-username').value.trim(),
-    password: document.getElementById('auth-password').value,
-    guest_client_id: getClientId()
-  };
-  try {
-    const resp = await fetch('/api/' + authMode, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    const data = await resp.json();
-    if (!resp.ok) throw new Error(data.detail || '操作失败');
-    setToken(data.access_token);
-    document.getElementById('auth-modal').hidden = true;
-    document.getElementById('auth-form').reset();
-    // 登录后重新加载已迁移的反馈状态
-    userFeedback = await loadUserFeedback();
-    if (document.getElementById('results-section').hidden === false) {
-      document.getElementById('pref-form').requestSubmit();
-    }
-  } catch (e) {
-    errBox.textContent = e.message;
-    errBox.hidden = false;
-  } finally {
-    submit.disabled = false;
-  }
 });
 
 // ---------------- 智能客服 ----------------

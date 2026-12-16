@@ -183,13 +183,28 @@ const API_BASE = (typeof window.__API_BASE__ === 'string' ? window.__API_BASE__ 
 // 统一包裹 fetch：跨域时自动加 API 基址，并携带凭证（HttpOnly 游客 Cookie）。
 // credentials:'include' 让浏览器在前后端分离部署时也能发送服务端签发的身份 Cookie。
 const _nativeFetch = window.fetch.bind(window);
-window.fetch = function (input, init) {
+window.fetch = async function (input, init) {
   if (typeof input === 'string' && input.indexOf('/api/') === 0) {
     input = API_BASE + input;
   }
   init = init || {};
   init.credentials = 'include';
-  return _nativeFetch(input, init);
+  const resp = await _nativeFetch(input, init);
+  // 覆盖 json()：后端不可达/静态预览返回非 JSON 时，给出可读提示，
+  // 而不是抛 "Unexpected end of JSON input" 这种原生晦涩错误。
+  const nativeJson = resp.json.bind(resp);
+  resp.json = function () {
+    const type = resp.headers.get('content-type') || '';
+    if (type.indexOf('application/json') === -1) {
+      const hint = '后端服务未响应或返回了非 JSON 内容（HTTP ' + resp.status +
+        '）。请确认已启动后端服务：本地 uvicorn 或 docker compose up。';
+      return Promise.reject(new Error(hint));
+    }
+    return nativeJson().catch(function () {
+      return Promise.reject(new Error('后端返回了空的 JSON 响应，请稍后重试。'));
+    });
+  };
+  return resp;
 };
 
 const selectedTags = new Set();

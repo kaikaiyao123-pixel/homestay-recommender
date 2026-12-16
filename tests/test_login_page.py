@@ -84,3 +84,15 @@ def test_homepage_links_to_login_page():
     assert "login.html?mode=login" in html, "主页登录入口应跳转独立页"
     assert "login.html?mode=register" in html, "主页注册入口应跳转独立页"
     assert "auth-modal" not in html, "主页不应残留登录弹窗"
+
+
+def test_json_parse_guard_present():
+    """API 返回非 JSON 时应给出可读提示，不抛原生解析错误。"""
+    for name in ["login.html", "index.html"]:
+        html = (LOGIN.parent / name).read_text(encoding="utf-8")
+        assert "const nativeJson = resp.json.bind(resp)" in html, \
+            f"{name} 缺少 JSON 解析保护"
+        assert "application/json" in html and "resp.headers.get('content-type')" in html, \
+            f"{name} 未校验响应 content-type"
+        assert "后端服务未响应" in html, \
+            f"{name} 缺少可读的后端未启动提示"

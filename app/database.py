@@ -291,6 +291,45 @@ def count_bookings(listing_id: int | None = None) -> int:
         ).fetchone()[0])
 
 
+def list_orders(client_id: str, limit: int = 20, offset: int = 0) -> list[dict]:
+    """查询指定身份的订单流水，按预订时间倒序、支持分页。
+
+    只按 client_id 过滤——身份由上层 current_identity 从可信凭证解析，
+    客户端无法自报他人身份查单。
+    """
+    init_db()
+    with _conn() as conn:
+        rows = _exec(conn, """
+            SELECT id, listing_id, client_id, created_at
+            FROM bookings
+            WHERE client_id = :cid
+            ORDER BY created_at DESC, id DESC
+            LIMIT :lim OFFSET :off
+        """, {"cid": client_id, "lim": limit, "off": offset}).fetchall()
+    return [dict(row._mapping) for row in rows]
+
+
+def count_orders(client_id: str) -> int:
+    """指定身份的订单总数（订单列表分页与统计用）。"""
+    init_db()
+    with _conn() as conn:
+        return int(_exec(conn,
+            "SELECT COUNT(*) FROM bookings WHERE client_id = :cid",
+            {"cid": client_id},
+        ).fetchone()[0])
+
+
+def all_order_listing_ids(client_id: str) -> list[int]:
+    """指定身份所有订单的房源 id（统计累计消费用，价格来自房源种子数据）。"""
+    init_db()
+    with _conn() as conn:
+        rows = _exec(conn,
+            "SELECT listing_id FROM bookings WHERE client_id = :cid",
+            {"cid": client_id},
+        ).fetchall()
+    return [int(row[0]) for row in rows]
+
+
 def save_feedback(feedback: Feedback) -> None:
     """写入反馈；同一用户+房源重复提交时覆盖为最新意图。"""
     init_db()

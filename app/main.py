@@ -3,6 +3,7 @@
 import os
 import uuid
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
@@ -14,8 +15,10 @@ from app import auth
 from app.agent import AgentRecommendation, run_agent
 from app.chat import ChatResponse, run_chat
 from app.database import (
+    all_order_listing_ids,
     append_chat_message,
     count_bookings,
+    count_orders,
     create_chat_session,
     create_user,
     ensure_inventory,
@@ -23,6 +26,7 @@ from app.database import (
     get_available_rooms,
     get_user_by_name,
     init_db,
+    list_orders,
     load_all_feedback,
     load_chat_history,
     load_feedback,
@@ -32,7 +36,14 @@ from app.database import (
     try_book_room,
     user_exists,
 )
-from app.models import Feedback, Listing, UserPreference
+from app.models import (
+    Feedback,
+    Listing,
+    OrderItem,
+    OrderListResponse,
+    OrderStatsResponse,
+    UserPreference,
+)
 from app.recommender import Recommendation, recommend
 from app.seed import DESTINATIONS, TAGS, get_listing_by_id, load_listings
 
@@ -343,6 +354,62 @@ def post_booking(request: Request, payload: BookingRequest):
 def get_bookings_count(listing_id: int | None = None):
     """预订流水条数（运营/验收用）。"""
     return {"count": count_bookings(listing_id)}
+
+
+def _ns_to_datetime(value: int) -> datetime:
+    """把纳秒时间戳转成 UTC datetime；兼容历史秒级值，异常值回退 epoch。"""
+    try:
+        seconds = value / 1_000_000_000 if value > 10_000_000_000 else float(value)
+        return datetime.fromtimestamp(seconds, tz=timezone.utc)
+    except (ValueError, OSError, OverflowError):
+        return datetime.fromtimestamp(0, tz=timezone.utc)
+
+
+@app.get("/api/orders", response_model=OrderListResponse)
+def get_orders(request: Request, limit: int = 20, offset: int = 0):
+    """当前身份的订单列表：分页、按时间倒序，只返回本人订单。
+
+    身份只从 JWT / 游客 Cookie 解析，不接受任何 client_id 入参，
+    杜绝传他人 id 查单的串号风险。
+    """
+    if not 1 <= limit <= 100:
+        raise HTTPException(status_code=422, detail="limit 须在 1~100 之间")
+    if offset < 0:
+        raise HTTPException(status_code=422, detail="offset 不能为负")
+    identity = current_identity(request, "")
+    rows = list_orders(identity.client_id, limit=limit, offset=offset)
+
+    items: list[OrderItem] = []
+    for row in rows:
+        listing = get_listing_by_id(row["listing_id"])
+        items.append(OrderItem(
+            id=row["id"],
+            listing_id=row["listing_id"],
+            title=listing.title if listing else "房源已下架",
+            location=listing.location if listing else "",
+            price_per_night=listing.price_per_night if listing else 0,
+            tags=listing.tags if listing else [],
+            booked_at=_ns_to_datetime(int(row["created_at"])),
+        ))
+    return OrderListResponse(
+        total=count_orders(identity.client_id),
+        limit=limit,
+        offset=offset,
+        items=items,
+    )
+
+
+@app.get("/api/orders/stats", response_model=OrderStatsResponse)
+def get_order_stats(request: Request):
+    """当前身份的订单统计：累计预订间数与消费金额。"""
+    identity = current_identity(request, "")
+    listing_ids = all_order_listing_ids(identity.client_id)
+    total_spent = 0
+    for lid in listing_ids:
+        listing = get_listing_by_id(lid)
+        if listing:
+            total_spent += listing.price_per_night
+    return OrderStatsResponse(total_orders=len(listing_ids), total_spent=total_spent)
 
 
 class ChatRequest(BaseModel):

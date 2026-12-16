@@ -54,6 +54,22 @@ button.submit:disabled { opacity: .6; cursor: not-allowed; }
 .book-btn { margin-top: 10px; width: 100%; padding: 9px 0; font-size: 13px; border: none; border-radius: 6px; background: #059669; color: #fff; cursor: pointer; }
 .book-btn:hover:not(:disabled) { background: #047857; }
 .book-btn:disabled { background: #9ca3af; cursor: default; }
+.orders-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.orders-stat { font-size: 13px; color: var(--muted); }
+.orders-stat b { color: var(--primary); }
+.order-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+.order-card { display: flex; gap: 12px; border: 1px solid var(--border); border-radius: 10px; padding: 12px; background: #fff; }
+.order-card .card-img { width: 88px; height: 72px; flex: none; border-radius: 8px; overflow: hidden; cursor: pointer; }
+.order-card .card-img svg { width: 100%; height: 100%; display: block; }
+.order-meta { min-width: 0; flex: 1; }
+.order-meta h4 { margin: 0 0 3px; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.order-meta .loc { margin-bottom: 4px; }
+.order-meta .booked { color: var(--muted); font-size: 11px; margin: 3px 0 0; }
+.order-id { color: var(--muted); font-size: 11px; font-family: monospace; }
+.empty-orders { color: var(--muted); font-size: 14px; text-align: center; padding: 28px 12px; }
+.pager { display: flex; gap: 8px; justify-content: center; margin-top: 16px; }
+.pager button { padding: 6px 14px; border: 1px solid var(--border); border-radius: 6px; background: #fff; color: var(--primary); cursor: pointer; font-size: 13px; }
+.pager button:disabled { opacity: .5; cursor: default; }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .tag { background: var(--tag-bg); border-radius: 6px; padding: 2px 8px; font-size: 11px; color: var(--muted); }
 .reasons { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
@@ -103,6 +119,7 @@ button.submit.ai:hover { background: #6d28d9; }
 <header>
   <div class="auth-bar" id="auth-bar">
     <span id="auth-status" class="auth-status">游客模式</span>
+    <button type="button" class="auth-btn ghost" id="orders-open">我的订单</button>
     <a href="login.html?mode=login" class="auth-btn" id="login-open">登录</a>
     <a href="login.html?mode=register" class="auth-btn ghost" id="register-open">注册</a>
     <button type="button" class="auth-btn ghost" id="logout-btn" hidden>退出</button>
@@ -146,6 +163,17 @@ button.submit.ai:hover { background: #6d28d9; }
     <h2>为你推荐 <span id="result-count"></span></h2>
     <div class="agent-panel" id="agent-panel" hidden></div>
     <div class="grid" id="results"></div>
+  </section>
+  <section class="panel" id="orders-section" hidden>
+    <div class="orders-head">
+      <h2 style="margin:0">我的订单</h2>
+      <span class="orders-stat" id="orders-stat"></span>
+    </div>
+    <div class="order-list" id="order-list"></div>
+    <div class="pager" id="orders-pager" hidden>
+      <button type="button" id="orders-prev">上一页</button>
+      <button type="button" id="orders-next">下一页</button>
+    </div>
   </section>
 </main>
 <div class="modal" id="modal" hidden>
@@ -417,6 +445,9 @@ function renderResults(items) {
         } else {
           const data = await resp.json();
           listing.available_rooms = data.remaining_rooms;
+          if (window.confirm('预订成功！是否查看我的订单？')) {
+            showOrders();
+          }
         }
         card.querySelector('.room-num').textContent = listing.available_rooms;
         if (listing.available_rooms <= 0) {
@@ -433,6 +464,77 @@ function renderResults(items) {
     });
     box.appendChild(card);
   });
+}
+
+// ---------------- 我的订单 ----------------
+const ORDERS_PAGE_SIZE = 6;
+let ordersOffset = 0;
+
+function formatBookedAt(iso) {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return iso;
+  const pad = function (n) { return n < 10 ? '0' + n : '' + n; };
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+    ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+}
+
+async function loadOrders() {
+  const listBox = document.getElementById('order-list');
+  const pager = document.getElementById('orders-pager');
+  listBox.innerHTML = '<p class="empty-orders">加载中…</p>';
+  try {
+    const resp = await fetch('/api/orders?limit=' + ORDERS_PAGE_SIZE + '&offset=' + ordersOffset);
+    if (!resp.ok) {
+      listBox.innerHTML = '<p class="empty-orders">无法加载订单，请确认已启动后端服务。</p>';
+      return;
+    }
+    const data = await resp.json();
+
+    if (!data.items.length) {
+      listBox.innerHTML = '<p class="empty-orders">还没有订单，去挑一间喜欢的房源吧。</p>';
+      pager.hidden = true;
+      return;
+    }
+
+    listBox.innerHTML = data.items.map(function (order) {
+      return '<div class="order-card">' +
+        '<div class="card-img" data-detail-id="' + order.listing_id + '">' + illustrationFor(order.tags) + '</div>' +
+        '<div class="order-meta">' +
+          '<h4 title="' + escapeHtml(order.title) + '">' + escapeHtml(order.title) + '</h4>' +
+          '<p class="loc">' + escapeHtml(order.location) + '</p>' +
+          '<p class="price">¥' + order.price_per_night + '<span style="color:var(--muted);font-size:12px;font-weight:400"> / 晚</span></p>' +
+          '<p class="booked">预订于 ' + formatBookedAt(order.booked_at) + '</p>' +
+          '<p class="order-id">订单号 #' + order.id + '</p>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+
+    listBox.querySelectorAll('[data-detail-id]').forEach(function (el) {
+      el.addEventListener('click', function () { showDetail(Number(el.dataset.detailId)); });
+    });
+
+    document.getElementById('orders-prev').disabled = ordersOffset <= 0;
+    document.getElementById('orders-next').disabled = ordersOffset + ORDERS_PAGE_SIZE >= data.total;
+    pager.hidden = false;
+  } catch (e) {
+    listBox.innerHTML = '<p class="empty-orders">加载订单失败：' + escapeHtml(e.message) + '</p>';
+  }
+}
+
+async function showOrders() {
+  ordersOffset = 0;
+  document.getElementById('orders-section').hidden = false;
+  // 同时拉取统计卡片数据
+  try {
+    const resp = await fetch('/api/orders/stats');
+    if (resp.ok) {
+      const stats = await resp.json();
+      document.getElementById('orders-stat').innerHTML =
+        '共 <b>' + stats.total_orders + '</b> 单 · 累计消费 <b>¥' + stats.total_spent + '</b>';
+    }
+  } catch (e) { /* 统计失败不影响列表 */ }
+  await loadOrders();
+  document.getElementById('orders-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 async function showDetail(id) {
@@ -608,6 +710,14 @@ document.getElementById('chat-form').addEventListener('submit', function (e) {
 });
 document.getElementById('chat-quick').addEventListener('click', function (e) {
   if (e.target.tagName === 'BUTTON') sendChatMessage(e.target.textContent);
+});
+
+document.getElementById('orders-open').addEventListener('click', showOrders);
+document.getElementById('orders-prev').addEventListener('click', function () {
+  if (ordersOffset > 0) { ordersOffset = Math.max(0, ordersOffset - ORDERS_PAGE_SIZE); loadOrders(); }
+});
+document.getElementById('orders-next').addEventListener('click', function () {
+  ordersOffset += ORDERS_PAGE_SIZE; loadOrders();
 });
 
 async function bootstrap() {

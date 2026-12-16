@@ -1,4 +1,6 @@
-"""数据模型定义：房源、用户偏好、反馈。"""
+"""数据模型定义：房源、用户偏好、反馈、订单。"""
+
+from datetime import datetime
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -46,3 +48,31 @@ class Feedback(BaseModel):
     @staticmethod
     def is_valid_action(action: str) -> bool:
         return action in {"favorite", "skip", "dislike"}
+
+
+class OrderItem(BaseModel):
+    """订单列表中的一条：预订流水 + 房源展示信息。"""
+
+    id: int = Field(description="订单号")
+    listing_id: int = Field(description="房源 id")
+    title: str = Field(description="房源标题")
+    location: str = Field(description="房源地点")
+    price_per_night: int = Field(ge=0, description="每晚价格（元）")
+    tags: list[str] = Field(default_factory=list, description="房源标签，供前端选择插画")
+    booked_at: datetime = Field(description="预订时间（ISO 格式）")
+
+
+class OrderListResponse(BaseModel):
+    """当前身份的订单列表（分页）。"""
+
+    total: int = Field(ge=0, description="该身份的订单总数")
+    limit: int = Field(gt=0, description="每页条数")
+    offset: int = Field(ge=0, description="偏移量")
+    items: list[OrderItem] = Field(default_factory=list)
+
+
+class OrderStatsResponse(BaseModel):
+    """当前身份的订单统计。"""
+
+    total_orders: int = Field(ge=0, description="累计预订间数")
+    total_spent: int = Field(ge=0, description="累计消费（元，按每晚价格累加）")

@@ -164,3 +164,14 @@ def test_separation_deploy_files_exist():
     compose = (root / "docker-compose.yml").read_text(encoding="utf-8")
     for marker in ["postgres:16-alpine", "pgdata", "DATABASE_URL", "CORS_ORIGINS", "SERVE_FRONTEND"]:
         assert marker in compose, f"docker-compose.yml 缺少关键配置: {marker}"
+
+
+def test_orders_center_ui_present():
+    """主页订单中心：入口按钮、订单面板、分页、以及订单接口调用。"""
+    html = INDEX.read_text(encoding="utf-8")
+    for marker in [
+        "orders-open", "orders-section", "order-list", "orders-pager",
+        "orders-prev", "orders-next", "/api/orders?limit=", "/api/orders/stats",
+        "我的订单", "预订成功！是否查看我的订单？",
+    ]:
+        assert marker in html, f"缺少订单中心元素: {marker}"

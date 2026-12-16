@@ -142,3 +142,32 @@ def test_migrate_deduplicates_existing(tmp_path, monkeypatch):
     rows = database.load_feedback(f"u_{uid}")
     assert len(rows) == 1
     assert rows[0].action == "dislike", "以用户已有反馈为准，不被游客覆盖"
+
+
+def test_production_rejects_dev_secret(monkeypatch):
+    """生产环境禁止使用开发默认密钥，防止 token 被任意伪造。"""
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setattr(auth, "SECRET", auth.DEV_SECRET)
+    with pytest.raises(RuntimeError, match="JWT_SECRET"):
+        auth.require_secure_secret()
+
+
+def test_production_allows_strong_secret(monkeypatch):
+    """生产环境配置了强密钥时应正常放行。"""
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setattr(auth, "SECRET", "a" * 64)
+    auth.require_secure_secret()  # 不抛异常即通过
+
+
+def test_development_allows_dev_secret(monkeypatch):
+    """本地开发保留离线可用，不强制强密钥。"""
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setattr(auth, "SECRET", auth.DEV_SECRET)
+    auth.require_secure_secret()  # 不抛异常即通过
+
+
+def test_visitor_token_cannot_pass_as_login_token():
+    """游客凭证 scope=visitor，不能通过登录 token 校验。"""
+    visitor_token = auth.issue_visitor_token(auth.new_visitor_id())
+    with pytest.raises(jwt_lib.InvalidTokenError):
+        auth.decode_token(visitor_token)

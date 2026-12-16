@@ -28,6 +28,8 @@ services:
       DATABASE_URL: postgresql+pg8000://${POSTGRES_USER:-homestay}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-homestay}
       JWT_SECRET: ${JWT_SECRET:?请在 .env 中设置 JWT_SECRET}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:${FRONTEND_PORT:-8080}}
+      APP_ENV: ${APP_ENV:-production}
+      COOKIE_SECURE: ${COOKIE_SECURE:-0}
       SERVE_FRONTEND: "0"
       PORT: "8000"
     depends_on:

@@ -93,11 +93,16 @@ def test_token_identity_overrides_body_client_id(client):
         "listing_id": 1, "action": "dislike", "client_id": "attacker",
     }, headers=auth_header(token))
 
-    # 该用户的推荐应体现 dislike；attacker 身份不应有反馈
-    u_feedback = client.get("/api/feedback", params={"client_id": "u_1"}).json()
+    # 用 token 读取自己的反馈；伪造 u_ 前缀读取他人在新模型下被拒绝
+    u_feedback = client.get("/api/feedback", headers=auth_header(token)).json()
     a_feedback = client.get("/api/feedback", params={"client_id": "attacker"}).json()
     assert any(f["listing_id"] == 1 for f in u_feedback)
     assert a_feedback == []
+
+    # 安全闸门：无凭证时自报 u_ / v_ 前缀身份必须被拒绝（防串号）
+    for forged in ["u_1", "v_abc"]:
+        denied = client.get("/api/feedback", params={"client_id": forged})
+        assert denied.status_code == 401, f"自报 {forged} 应被拒绝"
 
 
 def test_users_are_isolated(client):

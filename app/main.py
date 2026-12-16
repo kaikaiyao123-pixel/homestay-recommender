@@ -5,7 +5,7 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -39,6 +39,7 @@ from app.seed import DESTINATIONS, TAGS, get_listing_by_id, load_listings
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    auth.require_secure_secret()  # 生产禁用开发密钥，防止 token 被伪造
     init_db()
     ensure_inventory()
     yield
@@ -54,9 +55,15 @@ _cors_origins = [
     if origin.strip()
 ] or ["*"]
 
+# 前端要靠 HttpOnly Cookie 携带游客凭证，跨域时前端需设置 credentials:'include'，
+# 因此服务端必须允许凭证。注意：allow_origins 为 "*" 时不能开凭证（CORS 规范禁止），
+# 本地同源开发仍可正常使用 Cookie，生产应显式配置具体域名。
+_allow_credentials = "*" not in _cors_origins
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins,
+    allow_credentials=_allow_credentials,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -87,23 +94,52 @@ class TokenResponse(BaseModel):
     migrated: int = 0
 
 
-def resolve_client_id(request: Request, body_client_id: str) -> str:
-    """从请求头解析身份；无 token 时回退游客标识（向后兼容）。
+def current_identity(request: Request, body_client_id: str = "") -> auth.Identity:
+    """统一身份依赖：JWT > 签名游客 Cookie > legacy client_id。
 
-    有 Authorization 头但无效时明确拒绝 401，避免伪造 token 静默降级。
+    任何解析失败都返回 401，绝不静默降级为匿名，避免伪造身份串号。
     """
-    header = request.headers.get("Authorization", "")
-    if not header:
-        return body_client_id or "anonymous"
-    if not header.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="认证格式错误")
     try:
-        uid = auth.decode_token(header[len("Bearer "):].strip())
-    except Exception:
-        raise HTTPException(status_code=401, detail="凭证无效或已过期")
-    if not user_exists(uid):
-        raise HTTPException(status_code=401, detail="用户不存在")
-    return auth.client_id_for_user(uid)
+        return auth.parse_identity(
+            authorization=request.headers.get("Authorization", ""),
+            visitor_token=request.cookies.get(auth.VISITOR_COOKIE, ""),
+            body_client_id=body_client_id,
+            user_exists=user_exists,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=401, detail=str(exc))
+
+
+def resolve_client_id(request: Request, body_client_id: str) -> str:
+    """兼容既有调用点：返回统一身份的隔离键。"""
+    return current_identity(request, body_client_id).client_id
+
+
+@app.get("/api/visitor")
+def get_visitor(request: Request, response: Response):
+    """签发/复用服务端签名的游客凭证（HttpOnly Cookie）。
+
+    前端首次加载调用一次，后续请求由浏览器自动携带 Cookie，
+    客户端无法读取或伪造他人的 v_ 身份。
+    """
+    existing = request.cookies.get(auth.VISITOR_COOKIE, "")
+    if existing:
+        try:
+            vid = auth.decode_visitor_token(existing)
+            return {"client_id": vid, "source": "visitor"}
+        except Exception:
+            pass  # 凭证损坏/过期，重新签发
+    vid = auth.new_visitor_id()
+    response.set_cookie(
+        key=auth.VISITOR_COOKIE,
+        value=auth.issue_visitor_token(vid),
+        max_age=auth.VISITOR_TTL_SECONDS,
+        httponly=True,
+        samesite="lax",
+        secure=os.getenv("COOKIE_SECURE", "0") == "1",
+        path="/",
+    )
+    return {"client_id": vid, "source": "visitor"}
 
 
 def _with_rooms(items: list[Listing]) -> list[Listing]:
@@ -156,30 +192,49 @@ def get_destinations():
     return {"destinations": DESTINATIONS}
 
 
+def _migration_source(request: Request, body_guest_id: str) -> str:
+    """确定游客迁移来源：只信任服务端签发的 v_ 凭证或 legacy 游客 id。
+
+    攻击者传入 u_ 开头的 id 一律忽略，防止把他人反馈迁移到自己名下。
+    """
+    cookie = request.cookies.get(auth.VISITOR_COOKIE, "")
+    if cookie:
+        try:
+            return auth.decode_visitor_token(cookie)
+        except Exception:
+            pass
+    candidate = (body_guest_id or "").strip()
+    if candidate.startswith(auth.USER_PREFIX) or candidate.startswith(auth.VISITOR_PREFIX):
+        return ""
+    return candidate
+
+
 @app.post("/api/register", response_model=TokenResponse)
-def register(payload: RegisterRequest):
+def register(request: Request, payload: RegisterRequest):
     """注册并登录：创建用户、迁移游客反馈、签发 JWT。"""
     uid = create_user(payload.username, auth.hash_password(payload.password))
     if uid is None:
         raise HTTPException(status_code=409, detail="用户名已存在")
     migrated = 0
-    if payload.guest_client_id:
-        migrated = migrate_guest_feedback(payload.guest_client_id, uid)
+    guest_id = _migration_source(request, payload.guest_client_id)
+    if guest_id:
+        migrated = migrate_guest_feedback(guest_id, uid)
     return TokenResponse(
         access_token=auth.issue_token(uid), user_id=uid, migrated=migrated
     )
 
 
 @app.post("/api/login", response_model=TokenResponse)
-def login(payload: LoginRequest):
+def login(request: Request, payload: LoginRequest):
     """校验密码、迁移游客反馈、签发 JWT；失败统一返回 401。"""
     row = get_user_by_name(payload.username)
     if row is None or not auth.verify_password(payload.password, row[1]):
         raise HTTPException(status_code=401, detail="用户名或密码错误")
     uid = row[0]
     migrated = 0
-    if payload.guest_client_id:
-        migrated = migrate_guest_feedback(payload.guest_client_id, uid)
+    guest_id = _migration_source(request, payload.guest_client_id)
+    if guest_id:
+        migrated = migrate_guest_feedback(guest_id, uid)
     return TokenResponse(
         access_token=auth.issue_token(uid), user_id=uid, migrated=migrated
     )
@@ -187,11 +242,11 @@ def login(payload: LoginRequest):
 
 @app.get("/api/me")
 def me(request: Request):
-    """返回当前 token 对应的身份（前端恢复登录态用）。"""
-    client_id = resolve_client_id(request, "")
-    if client_id == "anonymous":
+    """返回当前凭证对应的登录身份（前端恢复登录态用）。游客凭证不算登录。"""
+    identity = current_identity(request, "")
+    if not identity.authenticated or identity.user_id is None:
         raise HTTPException(status_code=401, detail="未登录")
-    return {"client_id": client_id, "user_id": int(client_id[2:])}
+    return {"client_id": identity.client_id, "user_id": identity.user_id}
 
 
 @app.post("/api/recommend", response_model=list[Recommendation])

@@ -96,3 +96,18 @@ def test_json_parse_guard_present():
             f"{name} 未校验响应 content-type"
         assert "后端服务未响应" in html, \
             f"{name} 缺少可读的后端未启动提示"
+
+
+def test_dockerfile_copies_all_html_pages():
+    """回归：独立登录页曾漏拷进前端镜像，导致容器部署后登录失效。
+
+    新增任何 .html 页面时，frontend/Dockerfile 的 COPY 行必须同步包含它，
+    否则 nginx 会把 /login.html 回退到 index.html，登录 UI 加载不出来。
+    """
+    frontend = LOGIN.parent
+    dockerfile = (frontend / "Dockerfile").read_text(encoding="utf-8")
+    html_files = sorted(p.name for p in frontend.glob("*.html"))
+    copy_line = next((line for line in dockerfile.splitlines() if "COPY" in line and ".html" in line), "")
+    for name in html_files:
+        assert name in copy_line, \
+            f"Dockerfile 未拷贝 {name}（当前 COPY 行: {copy_line!r}），容器部署后该页面不可用"

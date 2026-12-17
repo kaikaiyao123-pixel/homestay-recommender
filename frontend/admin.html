@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>管理后台 · 房源图片管理</title>
+<title>运营后台 · 民宿推荐系统</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%232563eb'/%3E%3Cpath d='M12 30 32 14l20 16v20a4 4 0 0 1-4 4H16a4 4 0 0 1-4-4z' fill='white'/%3E%3Cpath d='M26 54V38h12v16' fill='%232563eb'/%3E%3C/svg%3E">
 <script src="/config.js"></script>
 <style>
@@ -19,12 +19,69 @@ header .spacer { flex: 1; }
 header .who { font-size: 13px; opacity: .9; }
 header a, header button { font-size: 13px; color: #fff; text-decoration: none; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.35); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
 header a:hover, header button:hover { background: rgba(255,255,255,.26); }
-main { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 18px; padding: 20px 24px; align-items: start; }
-@media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+main { display: grid; grid-template-columns: 208px minmax(0, 1fr); gap: 18px; padding: 20px 24px; align-items: start; }
+@media (max-width: 900px) { main { grid-template-columns: 1fr; } }
 .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; box-shadow: 0 2px 10px rgba(31,41,55,.04); }
 .panel h2 { margin: 0 0 14px; font-size: 16px; }
+.nav-pane { padding: 14px 10px; position: sticky; top: 20px; }
+.nav-pane h2 { padding: 0 10px; font-size: 13px; color: var(--muted); letter-spacing: .05em; }
+.nav-item { display: block; width: 100%; text-align: left; border: none; background: transparent; color: var(--text); font-size: 13px; padding: 10px 12px; border-radius: 8px; cursor: pointer; margin-bottom: 3px; }
+.nav-item:hover { background: #f3f4f6; }
+.nav-item.active { background: #eff6ff; color: var(--primary); font-weight: 600; }
+.nav-item .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--danger); margin-left: 6px; vertical-align: middle; }
+.content-pane { min-height: 60vh; }
+.view[hidden], .sub[hidden] { display: none; }
+.view-title { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.view-title h2 { margin: 0; font-size: 18px; }
+.view-title .desc { color: var(--muted); font-size: 12px; }
+.toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.toolbar input, .toolbar select { padding: 8px 10px; border: 1px solid var(--border); border-radius: 7px; font-size: 13px; font-family: inherit; background: #fff; }
+.toolbar input[type=search] { min-width: 170px; }
+button { font-family: inherit; }
+.btn { border: 1px solid var(--border); background: #fff; color: var(--text); border-radius: 7px; padding: 8px 14px; font-size: 13px; cursor: pointer; }
+.btn:hover:not(:disabled) { border-color: var(--primary); color: var(--primary); }
+.btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.btn.primary:hover:not(:disabled) { background: var(--primary-dark); }
+.btn.danger { color: var(--danger); }
+.btn.small { padding: 4px 9px; font-size: 12px; }
+.btn:disabled { opacity: .55; cursor: not-allowed; }
+.notice { font-size: 13px; border-radius: 8px; padding: 9px 12px; margin: 10px 0; }
+.notice[hidden] { display: none; }
+.notice.ok { background: #ecfdf5; color: var(--ok); }
+.notice.err { background: #fef2f2; color: var(--danger); }
+.hint { color: var(--muted); font-size: 12px; margin: 10px 0; }
+.empty { color: var(--muted); font-size: 14px; padding: 36px 0; text-align: center; }
+.kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.kpi { border: 1px solid var(--border); border-radius: 10px; padding: 14px; background: #fafbff; }
+.kpi .label { font-size: 12px; color: var(--muted); }
+.kpi .value { font-size: 24px; font-weight: 600; margin-top: 6px; }
+.kpi .value small { font-size: 12px; font-weight: 400; color: var(--muted); }
+.chart-box { border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-top: 16px; overflow-x: auto; }
+.table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
+table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+th, td { padding: 9px 10px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+th { background: #f8fafc; color: var(--muted); font-weight: 600; }
+tr:last-child td { border-bottom: none; }
+.pager { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 12px; color: var(--muted); }
+.badge { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #eef2ff; color: var(--primary); }
+.badge.ok { background: #ecfdf5; color: var(--ok); }
+.badge.warn { background: #fffbeb; color: #b45309; }
+.badge.gray { background: #f3f4f6; color: var(--muted); }
+.badge.danger { background: #fef2f2; color: var(--danger); }
+.detail-box { background: #f8fafc; border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-top: 12px; font-size: 13px; }
+.detail-box h3 { margin: 0 0 10px; font-size: 14px; }
+.timeline { list-style: none; padding: 0; margin: 0; font-size: 12px; }
+.timeline li { padding: 5px 0; border-bottom: 1px dashed var(--border); color: var(--muted); }
+.timeline b { color: var(--text); }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-top: 10px; }
+.form-grid label { font-size: 12px; color: var(--muted); display: block; }
+.form-grid input { width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 7px; font-size: 13px; font-family: inherit; margin-top: 4px; }
+.listings-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 14px; align-items: start; }
+@media (max-width: 1100px) { .listings-layout { grid-template-columns: 1fr; } }
+.list-pane, .edit-pane { border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
 .search { width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; margin-bottom: 12px; }
-.listing-list { max-height: 68vh; overflow-y: auto; }
+.listing-list { max-height: 60vh; overflow-y: auto; }
 .listing-item { display: flex; gap: 10px; align-items: center; padding: 9px; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 8px; cursor: pointer; }
 .listing-item:hover { border-color: var(--primary); }
 .listing-item.active { border-color: var(--primary); background: #eff6ff; }
@@ -38,64 +95,176 @@ main { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 18px; pa
 .meta { color: var(--muted); font-size: 13px; margin: 6px 0 16px; }
 .upload-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .upload-row input[type=file] { font-size: 13px; max-width: 100%; }
-button { font-family: inherit; }
-.btn { border: 1px solid var(--border); background: #fff; color: var(--text); border-radius: 7px; padding: 8px 14px; font-size: 13px; cursor: pointer; }
-.btn:hover:not(:disabled) { border-color: var(--primary); color: var(--primary); }
-.btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
-.btn.primary:hover:not(:disabled) { background: var(--primary-dark); }
-.btn.danger { color: var(--danger); }
-.btn:disabled { opacity: .55; cursor: not-allowed; }
-.hint { color: var(--muted); font-size: 12px; margin: 10px 0; }
-.notice { font-size: 13px; border-radius: 8px; padding: 9px 12px; margin: 10px 0; }
-.notice[hidden] { display: none; }
-.notice.ok { background: #ecfdf5; color: var(--ok); }
-.notice.err { background: #fef2f2; color: var(--danger); }
 .image-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-top: 14px; }
 .image-card { border: 1px solid var(--border); border-radius: 9px; overflow: hidden; position: relative; }
 .image-card.cover { border-color: var(--primary); }
 .image-card .photo { height: 118px; background: #eef2ff; }
 .image-card .photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.image-card .badge { position: absolute; top: 8px; left: 8px; background: var(--primary); color: #fff; font-size: 11px; padding: 3px 8px; border-radius: 999px; }
+.image-card .cover-badge { position: absolute; top: 8px; left: 8px; background: var(--primary); color: #fff; font-size: 11px; padding: 3px 8px; border-radius: 999px; }
 .image-card .body { padding: 9px 10px; }
 .image-card .name { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .image-card .dims { font-size: 11px; color: var(--muted); margin: 3px 0 8px; }
 .image-card .ops { display: flex; flex-wrap: wrap; gap: 5px; }
 .image-card .ops .btn { padding: 4px 8px; font-size: 11px; }
-.empty { color: var(--muted); font-size: 14px; padding: 40px 0; text-align: center; }
+.inv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; margin-top: 10px; }
+.inv-day { border: 1px solid var(--border); border-radius: 8px; padding: 8px; font-size: 11px; text-align: center; }
+.inv-day b { display: block; font-size: 12px; margin-bottom: 4px; }
+.inv-day.full { background: #fef2f2; border-color: #fecaca; color: var(--danger); }
 </style>
 </head>
 <body>
 <header>
-  <h1>房源图片管理后台</h1>
+  <h1>民宿推荐系统 · 运营后台</h1>
   <span class="spacer"></span>
   <span class="who" id="who"></span>
   <a href="index.html">返回首页</a>
   <button type="button" id="logout-btn">退出</button>
 </header>
 <main>
-  <aside class="panel list-pane">
-    <h2>房源列表</h2>
-    <input type="search" class="search" id="listing-search" placeholder="搜索标题或目的地">
-    <div class="listing-list" id="listing-list"></div>
+  <aside class="panel nav-pane">
+    <h2>功能模块</h2>
+    <nav id="nav">
+      <button type="button" class="nav-item active" data-view="overview">概览</button>
+      <button type="button" class="nav-item" data-view="listings">房源与库存</button>
+      <button type="button" class="nav-item" data-view="orders">订单</button>
+      <button type="button" class="nav-item" data-view="finance">支付与财务</button>
+      <button type="button" class="nav-item" data-view="users">用户与权限</button>
+      <button type="button" class="nav-item" data-view="content">内容与客服</button>
+      <button type="button" class="nav-item" data-view="settings">设置与审计</button>
+    </nav>
+    <p class="hint" id="nav-hint"></p>
   </aside>
-  <section class="panel edit-pane">
-    <div class="empty" id="editor-empty">请从左侧选择一套房源，开始管理图片</div>
-    <div id="editor" hidden>
-      <div class="editor-title"><h2 id="editor-title"></h2></div>
-      <p class="meta" id="editor-meta"></p>
-      <div class="upload-row">
-        <input type="file" id="file-input" multiple accept="image/jpeg,image/png,image/webp">
-        <button type="button" class="btn primary" id="upload-btn">上传所选图片</button>
+  <section class="panel content-pane">
+    <p class="notice" id="global-notice" hidden></p>
+
+    <div class="view" id="view-overview">
+      <div class="view-title"><h2>运营概览</h2><span class="desc" id="overview-time"></span>
+        <span class="spacer"></span><button type="button" class="btn small" id="overview-refresh">刷新</button></div>
+      <div class="kpi-grid" id="kpi-grid"></div>
+      <div class="chart-box"><h2 style="font-size:14px;margin:0 0 8px">近 14 天趋势（订单 / 支付成功 / 营收）</h2><div id="trend-chart"></div></div>
+      <div class="cols" style="margin-top:16px">
+        <div><h2 style="font-size:14px">运营待办</h2><div id="alerts-box"></div></div>
+        <div><h2 style="font-size:14px">订单状态分布</h2><div id="status-box"></div></div>
       </div>
-      <p class="hint">支持 JPG / PNG / WebP，单张不超过 5MB；单次最多 10 张，每个房源最多 12 张。第一张自动成为封面。</p>
-      <p class="notice" id="notice" hidden></p>
-      <div class="image-grid" id="image-grid"></div>
+    </div>
+
+    <div class="view" id="view-listings" hidden>
+      <div class="view-title"><h2>房源与库存</h2><span class="desc">编辑基础信息、上下架、按夜库存与图片管理</span></div>
+      <div class="listings-layout">
+        <div class="list-pane">
+          <h2 style="font-size:14px">房源列表</h2>
+          <input type="search" class="search" id="listing-search" placeholder="搜索标题或目的地">
+          <div class="listing-list" id="listing-list"></div>
+        </div>
+        <div class="edit-pane">
+          <div class="empty" id="editor-empty">请从左侧选择一套房源</div>
+          <div id="editor" hidden>
+            <div class="editor-title"><h2 id="editor-title"></h2><span class="badge" id="editor-online"></span></div>
+            <p class="meta" id="editor-meta"></p>
+            <div class="sub" id="listing-edit-panel">
+              <div class="toolbar">
+                <button type="button" class="btn small" id="listing-save">保存基础信息</button>
+                <button type="button" class="btn small" id="listing-online">上架</button>
+                <button type="button" class="btn small danger" id="listing-offline">下架</button>
+              </div>
+              <div class="form-grid">
+                <label>标题<input id="f-title" type="text"></label>
+                <label>目的地<input id="f-location" type="text"></label>
+                <label>每晚价格（元）<input id="f-price" type="number" min="1"></label>
+                <label>评分<input id="f-rating" type="number" step="0.1" min="0" max="5"></label>
+                <label>标签（逗号分隔）<input id="f-tags" type="text"></label>
+                <label>最多入住人数<input id="f-guests" type="number" min="1"></label>
+                <label>描述<input id="f-desc" type="text"></label>
+              </div>
+            </div>
+            <div class="detail-box" style="margin-top:14px">
+              <h3>按夜库存日历</h3>
+              <div class="toolbar">
+                <input type="date" id="inv-from"><input type="date" id="inv-to">
+                <button type="button" class="btn small" id="inv-load">查询</button>
+                <input type="number" id="inv-cap" min="1" max="50" style="width:80px" value="3">
+                <button type="button" class="btn small" id="inv-save">调整容量</button>
+              </div>
+              <div class="inv-grid" id="inv-grid"></div>
+            </div>
+            <div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border)">
+              <h3 style="font-size:14px;margin:0 0 8px">图片管理</h3>
+              <div class="upload-row">
+                <input type="file" id="file-input" multiple accept="image/jpeg,image/png,image/webp">
+                <button type="button" class="btn primary" id="upload-btn">上传所选图片</button>
+              </div>
+              <p class="hint">支持 JPG / PNG / WebP，单张不超过 5MB；单次最多 10 张，每个房源最多 12 张。第一张自动成为封面。</p>
+              <p class="notice" id="notice" hidden></p>
+              <div class="image-grid" id="image-grid"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="view" id="view-orders" hidden>
+      <div class="view-title"><h2>订单管理</h2><span class="desc">跨用户查询与管理员代办</span></div>
+      <div class="toolbar">
+        <select id="o-status"><option value="">全部状态</option></select>
+        <input type="search" id="o-keyword" placeholder="用户名 / 订单号">
+        <input type="date" id="o-from"><input type="date" id="o-to">
+        <button type="button" class="btn small primary" id="o-search">筛选</button>
+        <button type="button" class="btn small" id="o-reset">重置</button>
+      </div>
+      <div class="table-wrap"><table id="orders-table"></table></div>
+      <div class="pager" id="orders-pager"></div>
+      <div class="detail-box" id="order-detail" hidden></div>
+    </div>
+
+    <div class="view" id="view-finance" hidden>
+      <div class="view-title"><h2>支付与财务</h2><span class="desc">营收口径与支付单流水</span></div>
+      <div class="kpi-grid" id="finance-kpi"></div>
+      <h2 style="font-size:14px;margin:18px 0 8px">支付流水</h2>
+      <div class="toolbar">
+        <select id="p-status"><option value="">全部状态</option></select>
+        <input type="search" id="p-keyword" placeholder="支付单号 / 订单号">
+        <button type="button" class="btn small primary" id="p-search">筛选</button>
+      </div>
+      <div class="table-wrap"><table id="payments-table"></table></div>
+      <div class="pager" id="payments-pager"></div>
+    </div>
+
+    <div class="view" id="view-users" hidden>
+      <div class="view-title"><h2>用户与权限</h2><span class="desc">角色分级、启停与消费概览</span></div>
+      <div class="toolbar">
+        <input type="search" id="u-keyword" placeholder="搜索用户名">
+        <select id="u-role"><option value="">全部角色</option></select>
+        <button type="button" class="btn small primary" id="u-search">筛选</button>
+      </div>
+      <div class="table-wrap"><table id="users-table"></table></div>
+      <div class="pager" id="users-pager"></div>
+    </div>
+
+    <div class="view" id="view-content" hidden>
+      <div class="view-title"><h2>内容与客服</h2><span class="desc">反馈与客服会话只读视图</span></div>
+      <div class="cols">
+        <div><h2 style="font-size:14px">用户反馈</h2><div class="table-wrap"><table id="feedback-table"></table></div></div>
+        <div><h2 style="font-size:14px">客服会话</h2><div class="table-wrap"><table id="sessions-table"></table></div></div>
+      </div>
+      <div class="detail-box" id="chat-detail" hidden></div>
+    </div>
+
+    <div class="view" id="view-settings" hidden>
+      <div class="view-title"><h2>设置与审计</h2><span class="desc">运行时配置与后台操作日志</span></div>
+      <div class="cols">
+        <div><h2 style="font-size:14px">运行时配置</h2><div id="settings-box"></div></div>
+        <div><h2 style="font-size:14px">操作审计日志</h2>
+          <div class="toolbar"><input type="search" id="a-keyword" placeholder="按操作类型筛选">
+          <button type="button" class="btn small" id="a-refresh">刷新</button></div>
+          <div class="table-wrap"><table id="audit-table"></table></div>
+        </div>
+      </div>
     </div>
   </section>
 </main>
 
 <script>
-// 管理后台：零框架、零外部依赖；所有管理接口都要求管理员 JWT。
+// 运营后台：零框架、零外部依赖；所有 /api/admin/* 请求都要求后台角色 JWT。
 const API_BASE = (typeof window.__API_BASE__ === 'string' ? window.__API_BASE__ : '').replace(/\/$/, '');
 const _nativeFetch = window.fetch.bind(window);
 window.fetch = async function (input, init) {
@@ -109,6 +278,12 @@ window.fetch = async function (input, init) {
   }
   return resp;
 };
+const ORDER_LABELS = { pending_payment: '待支付', confirmed: '待入住', checked_in: '已入住', checked_out: '已退房', cancelled: '已取消', no_show: '未入住' };
+const PAY_LABELS = { pending: '待支付', paid: '已支付', failed: '失败', closed: '已关闭', refund_pending: '退款中', refunded: '已退款' };
+const ROLE_LABELS = { user: '普通用户', viewer: '只读', operator: '运营', admin: '管理员' };
+const ROLE_LEVEL = { user: 0, viewer: 1, operator: 2, admin: 3 };
+let currentRole = 'user';
+let currentView = 'overview';
 
 function authHeaders() {
   const token = window.localStorage.getItem('homestay_token') || '';
@@ -129,10 +304,17 @@ function showNotice(text, kind) {
   box.className = 'notice ' + (kind || 'ok');
   box.hidden = !text;
 }
-
-let allListings = [];
-let currentListing = null;
-let currentImages = [];
+function globalNotice(text, kind) {
+  const box = document.getElementById('global-notice');
+  box.textContent = text || '';
+  box.className = 'notice ' + (kind || 'ok');
+  box.hidden = !text;
+}
+function money(v) { return '¥' + Number(v || 0).toLocaleString('zh-CN', { maximumFractionDigits: 2 }); }
+function shortTime(s) { return s ? String(s).replace('T', ' ').slice(0, 16) : '—'; }
+function badge(text, kind) { return '<span class="badge ' + (kind || '') + '">' + escapeHtml(text) + '</span>'; }
+function canWrite() { return ROLE_LEVEL[currentRole] >= ROLE_LEVEL.operator; }
+function canAdmin() { return ROLE_LEVEL[currentRole] >= ROLE_LEVEL.admin; }
 
 async function api(path, options) {
   const resp = await fetch(path, Object.assign({ headers: authHeaders() }, options || {}));
@@ -144,6 +326,29 @@ async function api(path, options) {
   }
   return data;
 }
+function jsonOptions(method, body) {
+  return { method: method, headers: Object.assign({ 'Content-Type': 'application/json' }, authHeaders()),
+           body: JSON.stringify(body || {}) };
+}
+function table(el, headers, rows) {
+  document.getElementById(el).innerHTML = '<thead><tr>' +
+    headers.map(function (h) { return '<th>' + escapeHtml(h) + '</th>'; }).join('') +
+    '</tr></thead><tbody>' + (rows.length ? rows.join('') :
+      '<tr><td colspan="' + headers.length + '"><div class="empty">暂无数据</div></td></tr>') + '</tbody>';
+}
+
+// ---------------------------------------------------------------- 导航与启动
+const VIEW_LOADERS = { overview: loadOverview, listings: loadListings, orders: function () { return loadOrders(0); },
+  finance: loadFinance, users: function () { return loadUsers(0); }, content: loadContent, settings: loadSettings };
+
+async function setView(name) {
+  if (!VIEW_LOADERS[name]) return;
+  currentView = name;
+  document.querySelectorAll('.view').forEach(function (v) { v.hidden = v.id !== 'view-' + name; });
+  document.querySelectorAll('.nav-item').forEach(function (b) { b.classList.toggle('active', b.dataset.view === name); });
+  globalNotice('');
+  try { await VIEW_LOADERS[name](); } catch (e) { globalNotice(e.message, 'err'); }
+}
 
 async function bootstrap() {
   if (!window.localStorage.getItem('homestay_token')) {
@@ -153,22 +358,110 @@ async function bootstrap() {
   try {
     const me = await api('/api/me');
     if (!me.is_admin) {
-      showNotice('当前账号不是管理员，即将返回首页', 'err');
+      globalNotice('当前账号不是管理员，即将返回首页', 'err');
       document.getElementById('editor').hidden = true;
       setTimeout(function () { window.location.replace('index.html'); }, 1500);
       return;
     }
-    document.getElementById('who').textContent = '管理员 · ' + (me.client_id || '');
-    await loadListings();
+    currentRole = me.role || 'admin';
+    document.getElementById('who').textContent = (ROLE_LABELS[currentRole] || currentRole) + ' · ' + (me.client_id || '');
+    document.getElementById('nav-hint').textContent = '权限：' + (ROLE_LABELS[currentRole] || currentRole) +
+      (canWrite() ? '（可写）' : '（只读）');
+    if (!canAdmin()) {
+      document.querySelector('[data-view="users"]').hidden = true;
+      document.querySelector('[data-view="settings"]').hidden = true;
+    }
+    if (!canWrite()) {
+      document.getElementById('listing-edit-panel').hidden = true;
+    }
+    // 状态下拉复用后端同一套口径
+    document.getElementById('o-status').innerHTML = '<option value="">全部状态</option>' +
+      Object.keys(ORDER_LABELS).map(function (k) { return '<option value="' + k + '">' + ORDER_LABELS[k] + '</option>'; }).join('');
+    document.getElementById('p-status').innerHTML = '<option value="">全部状态</option>' +
+      Object.keys(PAY_LABELS).map(function (k) { return '<option value="' + k + '">' + PAY_LABELS[k] + '</option>'; }).join('');
+    document.getElementById('u-role').innerHTML = '<option value="">全部角色</option>' +
+      Object.keys(ROLE_LABELS).map(function (k) { return '<option value="' + k + '">' + ROLE_LABELS[k] + '</option>'; }).join('');
+    document.querySelectorAll('.nav-item').forEach(function (b) {
+      b.addEventListener('click', function () { setView(b.dataset.view); });
+    });
+    await setView('overview');
   } catch (e) {
-    showNotice(e.message || '加载失败', 'err');
+    globalNotice(e.message || '加载失败', 'err');
   }
 }
+
+// ---------------------------------------------------------------- 概览
+function trendSvg(items) {
+  const W = 640, H = 190, padL = 40, padB = 28, padT = 16, padR = 12;
+  const max = Math.max(1, ...items.map(function (x) { return Math.max(x.orders, x.paid); }));
+  const cw = (W - padL - padR) / Math.max(1, items.length);
+  const y = function (v) { return H - padB - (v / max) * (H - padB - padT); };
+  let out = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="190" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="近 14 天订单与支付趋势">';
+  for (let i = 0; i <= 3; i++) {
+    const gy = padT + (H - padB - padT) * i / 3;
+    out += '<line x1="' + padL + '" y1="' + gy + '" x2="' + (W - padR) + '" y2="' + gy + '" stroke="#e5e7eb"/>' +
+      '<text x="4" y="' + (gy + 4) + '" font-size="10" fill="#6b7280">' + Math.round(max * (3 - i) / 3) + '</text>';
+  }
+  items.forEach(function (it, i) {
+    const x = padL + i * cw;
+    const bw = Math.max(3, cw / 3 - 2);
+    out += '<rect x="' + (x + 2) + '" y="' + y(it.orders) + '" width="' + bw + '" height="' + (H - padB - y(it.orders)) + '" fill="#93c5fd"/>';
+    out += '<rect x="' + (x + bw + 4) + '" y="' + y(it.paid) + '" width="' + bw + '" height="' + (H - padB - y(it.paid)) + '" fill="#2563eb"/>';
+    if (i % Math.ceil(items.length / 7) === 0) {
+      out += '<text x="' + x + '" y="' + (H - 8) + '" font-size="10" fill="#6b7280">' + escapeHtml(String(it.date).slice(5)) + '</text>';
+    }
+  });
+  out += '<rect x="' + (W - 160) + '" y="2" width="10" height="10" fill="#93c5fd"/><text x="' + (W - 145) + '" y="11" font-size="10" fill="#6b7280">新增订单</text>';
+  out += '<rect x="' + (W - 78) + '" y="2" width="10" height="10" fill="#2563eb"/><text x="' + (W - 63) + '" y="11" font-size="10" fill="#6b7280">支付成功</text>';
+  return out + '</svg>';
+}
+
+async function loadOverview() {
+  const [ov, trend, alerts] = await Promise.all([
+    api('/api/admin/overview'), api('/api/admin/trends?days=14'), api('/api/admin/alerts')
+  ]);
+  const cards = [
+    ['用户数', ov.users, '启用 ' + ov.active_users], ['房源数', ov.listings, '上架 ' + ov.online_listings],
+    ['订单总数', ov.orders, '待支付 ' + ov.pending_payment], ['营收', money(ov.revenue), '净收入 ' + money(ov.net_revenue)],
+    ['退款', money(ov.refund_amount), '客单价 ' + money(ov.avg_order_value)],
+    ['已入住', ov.checked_in, '图片 ' + ov.images + ' 张'],
+  ];
+  document.getElementById('kpi-grid').innerHTML = cards.map(function (c) {
+    return '<div class="kpi"><div class="label">' + escapeHtml(c[0]) + '</div><div class="value">' +
+      escapeHtml(String(c[1])) + '</div><div class="label">' + escapeHtml(c[2]) + '</div></div>';
+  }).join('');
+  document.getElementById('overview-time').textContent = '数据截至 ' + new Date().toLocaleString('zh-CN');
+  document.getElementById('trend-chart').innerHTML = trendSvg(trend.items || []);
+  const groups = [
+    ['即将超时未支付', alerts.expiring.length], ['今日待入住', alerts.arrivals.length],
+    ['待退房', alerts.departures.length], ['售罄日期', alerts.sold_out.length],
+    ['异常支付单', alerts.abnormal_payments.length]
+  ];
+  document.getElementById('alerts-box').innerHTML = groups.map(function (g) {
+    return '<p class="hint" style="margin:6px 0">' + escapeHtml(g[0]) + '：' +
+      badge(g[1] ? String(g[1]) + ' 项待办' : '无', g[1] ? 'warn' : 'ok') + '</p>';
+  }).join('');
+  document.getElementById('status-box').innerHTML = Object.keys(ORDER_LABELS).map(function (k) {
+    const s = ov.orders_by_status[k] || { count: 0, amount: 0 };
+    return '<p class="hint" style="margin:6px 0">' + ORDER_LABELS[k] + '：' +
+      badge(s.count + ' 单 / ' + money(s.amount), k === 'cancelled' ? 'gray' : '') + '</p>';
+  }).join('');
+}
+
+// ---------------------------------------------------------------- 房源与库存（含图片管理）
+let allListings = [];
+let currentListing = null;
+let currentImages = [];
 
 async function loadListings() {
   const data = await api('/api/admin/listings');
   allListings = data.items || [];
   renderListings();
+  if (!currentListing && allListings.length) await selectListing(allListings[0].id);
+  else if (currentListing) {
+    currentListing = allListings.find(function (x) { return x.id === currentListing.id; }) || null;
+    if (currentListing) fillListingForm();
+  }
 }
 
 function renderListings() {
@@ -185,13 +478,27 @@ function renderListings() {
           '" data-listing-id="' + it.id + '">' +
           '<div class="thumb">' + thumb + '</div>' +
           '<div class="info"><b>' + escapeHtml(it.title) + '</b>' +
-          '<span>' + escapeHtml(it.location) + ' · ' + it.image_count + ' 张图片</span></div>' +
+          '<span>' + escapeHtml(it.location) + ' · ' + it.image_count + ' 张图片' +
+          (it.is_online ? '' : ' · 已下架') + '</span></div>' +
           '</div>';
       }).join('')
     : '<div class="empty">没有匹配的房源</div>';
   document.querySelectorAll('[data-listing-id]').forEach(function (el) {
     el.addEventListener('click', function () { selectListing(Number(el.dataset.listingId)); });
   });
+}
+
+function fillListingForm() {
+  const it = currentListing;
+  document.getElementById('f-title').value = it.title || '';
+  document.getElementById('f-location').value = it.location || '';
+  document.getElementById('f-price').value = it.price_per_night || '';
+  document.getElementById('f-rating').value = it.rating || '';
+  document.getElementById('f-tags').value = (it.tags || []).join(',');
+  document.getElementById('f-guests').value = it.max_guests || '';
+  document.getElementById('f-desc').value = it.description || '';
+  document.getElementById('editor-online').textContent = it.is_online ? '已上架' : '已下架';
+  document.getElementById('editor-online').className = 'badge ' + (it.is_online ? 'ok' : 'gray');
 }
 
 async function selectListing(id) {
@@ -202,9 +509,65 @@ async function selectListing(id) {
   document.getElementById('editor').hidden = false;
   document.getElementById('editor-title').textContent = item.title;
   document.getElementById('editor-meta').textContent =
-    item.location + ' · ¥' + item.price_per_night + '/晚 · 标签：' + (item.tags || []).join('、');
+    item.location + ' · ¥' + item.price_per_night + '/晚 · 标签：' + (item.tags || []).join('、') +
+    ' · 今日余量 ' + item.remaining_today;
+  fillListingForm();
   renderListings();
-  await loadImages();
+  await Promise.all([loadImages(), loadInventory()]);
+}
+
+async function saveListing() {
+  if (!currentListing || !canWrite()) return;
+  const val = function (id) { return document.getElementById(id).value.trim(); };
+  const body = {
+    title: val('f-title'), location: val('f-location'),
+    price_per_night: Number(val('f-price')), rating: Number(val('f-rating')),
+    tags: val('f-tags') ? val('f-tags').split(/[,，]/).map(function (s) { return s.trim(); }).filter(Boolean) : [],
+    max_guests: Number(val('f-guests')), description: val('f-desc')
+  };
+  try {
+    await api('/api/admin/listings/' + currentListing.id, jsonOptions('PATCH', body));
+    showNotice('房源信息已保存', 'ok');
+    await loadListings();
+  } catch (e) { showNotice(e.message, 'err'); }
+}
+
+async function toggleOnline(online) {
+  if (!currentListing || !canWrite()) return;
+  if (!online && !window.confirm('下架后该房源不再出现在推荐/列表/地图，历史订单仍可查看。确定下架？')) return;
+  try {
+    await api('/api/admin/listings/' + currentListing.id + (online ? '/online' : '/offline'), { method: 'POST' });
+    showNotice(online ? '已上架' : '已下架', 'ok');
+    await loadListings();
+  } catch (e) { showNotice(e.message, 'err'); }
+}
+
+async function loadInventory() {
+  if (!currentListing) return;
+  const from = document.getElementById('inv-from').value;
+  const to = document.getElementById('inv-to').value;
+  const q = (from ? '&date_from=' + encodeURIComponent(from) : '') + (to ? '&date_to=' + encodeURIComponent(to) : '');
+  try {
+    const data = await api('/api/admin/listings/' + currentListing.id + '/inventory?x=1' + q);
+    document.getElementById('inv-grid').innerHTML = (data.items || []).map(function (d) {
+      return '<div class="inv-day' + (d.remaining === 0 ? ' full' : '') + '"><b>' + escapeHtml(d.date.slice(5)) + '</b>' +
+        '总 ' + d.total_rooms + ' / 占 ' + d.booked_rooms + '<br>余 ' + d.remaining + '</div>';
+    }).join('') || '<div class="empty">该区间没有库存数据</div>';
+  } catch (e) { showNotice(e.message, 'err'); }
+}
+
+async function saveCapacity() {
+  if (!currentListing || !canWrite()) return;
+  const from = document.getElementById('inv-from').value;
+  const to = document.getElementById('inv-to').value;
+  const cap = Number(document.getElementById('inv-cap').value);
+  if (!from || !to) { showNotice('请先选择起止日期', 'err'); return; }
+  try {
+    await api('/api/admin/listings/' + currentListing.id + '/inventory',
+      jsonOptions('PUT', { date_from: from, date_to: to, total_rooms: cap }));
+    showNotice('容量已调整', 'ok');
+    await loadInventory();
+  } catch (e) { showNotice(e.message, 'err'); }
 }
 
 async function loadImages() {
@@ -227,7 +590,7 @@ function renderImages() {
       ? (im.size_bytes / 1024 / 1024).toFixed(1) + ' MB'
       : Math.max(1, Math.round(im.size_bytes / 1024)) + ' KB';
     return '<div class="image-card' + (im.is_cover ? ' cover' : '') + '">' +
-      (im.is_cover ? '<span class="badge">封面</span>' : '') +
+      (im.is_cover ? '<span class="cover-badge">封面</span>' : '') +
       '<div class="photo"><img src="' + escapeHtml(asset(im.url)) + '" alt="' + escapeHtml(im.original_name) + '"></div>' +
       '<div class="body">' +
         '<div class="name" title="' + escapeHtml(im.original_name) + '">' + escapeHtml(im.original_name || '图片') + '</div>' +
@@ -326,12 +689,222 @@ async function removeImage(id) {
   } catch (e) { showNotice(e.message, 'err'); }
 }
 
+// ---------------------------------------------------------------- 订单
+let orderOffset = 0;
+async function loadOrders(offset) {
+  orderOffset = offset || 0;
+  const p = new URLSearchParams({ limit: '20', offset: String(orderOffset) });
+  const q = function (id, key) { const v = document.getElementById(id).value.trim(); if (v) p.set(key, v); };
+  q('o-status', 'status'); q('o-keyword', 'keyword'); q('o-from', 'date_from'); q('o-to', 'date_to');
+  const data = await api('/api/admin/orders?' + p.toString());
+  const rows = (data.items || []).map(function (o) {
+    const ops = canWrite()
+      ? '<button type="button" class="btn small" data-order-op="check_in" data-order-id="' + o.id + '">代办入住</button> ' +
+        '<button type="button" class="btn small" data-order-op="check_out" data-order-id="' + o.id + '">代办退房</button> ' +
+        '<button type="button" class="btn small" data-order-op="cancel" data-order-id="' + o.id + '">取消</button> ' +
+        '<button type="button" class="btn small danger" data-order-op="refund" data-order-id="' + o.id + '">强制退款</button> '
+      : '';
+    return '<tr><td>' + o.id + '</td><td>' + escapeHtml(o.code || '') + '</td><td>' + escapeHtml(o.username) + '</td>' +
+      '<td>' + escapeHtml(o.listing_title) + '</td><td>' + escapeHtml(o.check_in) + ' → ' + escapeHtml(o.check_out) + '</td>' +
+      '<td>' + o.nights + ' 晚</td><td>' + money(o.total_price) + '</td>' +
+      '<td>' + badge(ORDER_LABELS[o.status] || o.status, o.status === 'cancelled' ? 'gray' : 'ok') + '</td>' +
+      '<td>' + badge(PAY_LABELS[o.payment_status] || '—', '') + '</td>' +
+      '<td><button type="button" class="btn small" data-order-op="detail" data-order-id="' + o.id + '">详情</button> ' + ops + '</td></tr>';
+  });
+  table('orders-table', ['ID', '订单号', '用户', '房源', '日期', '晚数', '金额', '状态', '支付', '操作'], rows);
+  document.getElementById('orders-pager').textContent = '共 ' + data.total + ' 单，当前 ' + (orderOffset + 1) + '–' + (orderOffset + (data.items || []).length);
+  if (orderOffset > 0) document.getElementById('orders-pager').innerHTML += ' <button type="button" class="btn small" data-page="prev">上一页</button>';
+  if (orderOffset + 20 < data.total) document.getElementById('orders-pager').innerHTML += ' <button type="button" class="btn small" data-page="next">下一页</button>';
+  document.querySelectorAll('#orders-pager [data-page]').forEach(function (b) {
+    b.addEventListener('click', function () { loadOrders(b.dataset.page === 'next' ? orderOffset + 20 : Math.max(0, orderOffset - 20)); });
+  });
+  document.querySelectorAll('[data-order-op]').forEach(function (b) {
+    b.addEventListener('click', function () { orderAction(Number(b.dataset.orderId), b.dataset.orderOp); });
+  });
+}
+
+async function orderAction(id, op) {
+  if (op === 'detail') return showOrderDetail(id);
+  if (!canWrite()) return;
+  if (!window.confirm('确认对该订单执行「' + op + '」？此操作会写入审计日志。')) return;
+  try {
+    await api('/api/admin/orders/' + id + '/action', jsonOptions('POST', { action: op }));
+    globalNotice('操作成功', 'ok');
+    await loadOrders(orderOffset);
+  } catch (e) { globalNotice(e.message, 'err'); }
+}
+
+async function showOrderDetail(id) {
+  try {
+    const d = await api('/api/admin/orders/' + id);
+    const events = (d.events || []).map(function (e) {
+      return '<li>' + escapeHtml(shortTime(String(e.created_at_iso || ''))) + ' · <b>' +
+        escapeHtml(e.to_status || '') + '</b> · ' + escapeHtml(e.note || '') + ' · ' + escapeHtml(e.actor || '') + '</li>';
+    }).join('');
+    const pays = (d.payment_events || []).map(function (e) {
+      return '<li>' + escapeHtml(e.type || '') + ' · ' + escapeHtml(e.payload || '') + '</li>';
+    }).join('');
+    const el = document.getElementById('order-detail');
+    el.hidden = false;
+    el.innerHTML = '<h3>订单 #' + d.id + ' · ' + escapeHtml(d.code || '') + ' · ' + escapeHtml(d.username) + '</h3>' +
+      '<p class="hint">' + escapeHtml(d.check_in) + ' → ' + escapeHtml(d.check_out) + ' · ' + d.nights + ' 晚 · ' +
+      money(d.total_price) + ' · ' + (ORDER_LABELS[d.status] || d.status) + '</p>' +
+      '<div class="cols"><div><b>状态时间线</b><ul class="timeline">' + (events || '<li>暂无事件</li>') + '</ul></div>' +
+      '<div><b>支付事件</b><ul class="timeline">' + (pays || '<li>暂无事件</li>') + '</ul>' +
+      '<p class="hint">占用夜晚：' + (d.nights || []).length + ' 晚（' +
+      (d.nights || []).map(function (n) { return escapeHtml(n.stay_date); }).join('、') + '）</p></div></div>';
+  } catch (e) { globalNotice(e.message, 'err'); }
+}
+
+// ---------------------------------------------------------------- 支付与财务
+let payOffset = 0;
+async function loadFinance() {
+  const [sum, pay] = await Promise.all([
+    api('/api/admin/finance/summary'), loadPayments(0)
+  ]);
+  const cards = [['营收', money(sum.revenue)], ['退款', money(sum.refund_amount)],
+    ['净收入', money(sum.net_revenue)], ['有效订单', sum.valid_orders], ['客单价', money(sum.avg_order_value)]];
+  document.getElementById('finance-kpi').innerHTML = cards.map(function (c) {
+    return '<div class="kpi"><div class="label">' + c[0] + '</div><div class="value">' + c[1] + '</div></div>';
+  }).join('');
+  return pay;
+}
+async function loadPayments(offset) {
+  payOffset = offset || 0;
+  const p = new URLSearchParams({ limit: '20', offset: String(payOffset) });
+  const s = document.getElementById('p-status').value, k = document.getElementById('p-keyword').value.trim();
+  if (s) p.set('status', s);
+  if (k) p.set('keyword', k);
+  const data = await api('/api/admin/payments?' + p.toString());
+  const rows = (data.items || []).map(function (x) {
+    return '<tr><td>' + escapeHtml(x.payment_no) + '</td><td>' + escapeHtml(x.booking_code || '') + '</td>' +
+      '<td>' + money(x.amount_yuan) + '</td><td>' + badge(PAY_LABELS[x.status] || x.status, x.status === 'paid' ? 'ok' : '') + '</td>' +
+      '<td>' + escapeHtml(x.provider || '') + '</td><td>' + escapeHtml(shortTime(x.created_at_iso)) + '</td></tr>';
+  });
+  table('payments-table', ['支付单号', '订单号', '金额', '状态', '网关', '创建时间'], rows);
+  document.getElementById('payments-pager').textContent = '共 ' + data.total + ' 笔，当前 ' + (payOffset + 1) + '–' + (payOffset + (data.items || []).length);
+}
+
+// ---------------------------------------------------------------- 用户
+let userOffset = 0;
+async function loadUsers(offset) {
+  userOffset = offset || 0;
+  const p = new URLSearchParams({ limit: '50', offset: String(userOffset) });
+  const k = document.getElementById('u-keyword').value.trim(), r = document.getElementById('u-role').value;
+  if (k) p.set('keyword', k);
+  if (r) p.set('role', r);
+  const data = await api('/api/admin/users?' + p.toString());
+  const rows = (data.items || []).map(function (u) {
+    const roleSel = '<select data-user-role="' + u.id + '">' + Object.keys(ROLE_LABELS).map(function (k2) {
+      return '<option value="' + k2 + '"' + (u.role === k2 ? ' selected' : '') + '>' + ROLE_LABELS[k2] + '</option>';
+    }).join('') + '</select>';
+    return '<tr><td>' + u.id + '</td><td>' + escapeHtml(u.username) + '</td><td>' +
+      (canAdmin() ? roleSel : badge(ROLE_LABELS[u.role] || u.role)) + '</td>' +
+      '<td>' + badge(u.is_active ? '启用' : '停用', u.is_active ? 'ok' : 'danger') + '</td>' +
+      '<td>' + u.order_count + '</td><td>' + money(u.total_spent) + '</td><td>' + u.feedback_count + '</td>' +
+      '<td>' + (canAdmin() ? '<button type="button" class="btn small" data-user-save="' + u.id + '">保存角色</button> ' +
+        '<button type="button" class="btn small" data-user-toggle="' + u.id + '" data-active="' + (u.is_active ? 1 : 0) + '">' +
+        (u.is_active ? '停用' : '启用') + '</button>' : '') + '</td></tr>';
+  });
+  table('users-table', ['ID', '用户名', '角色', '状态', '订单数', '消费额', '反馈数', '操作'], rows);
+  document.getElementById('users-pager').textContent = '共 ' + data.total + ' 位用户';
+  document.querySelectorAll('[data-user-save]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      const sel = document.querySelector('[data-user-role="' + b.dataset.userSave + '"]');
+      patchUser(Number(b.dataset.userSave), { role: sel.value });
+    });
+  });
+  document.querySelectorAll('[data-user-toggle]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      patchUser(Number(b.dataset.userToggle), { is_active: b.dataset.active !== '1' });
+    });
+  });
+}
+async function patchUser(id, body) {
+  try {
+    await api('/api/admin/users/' + id, jsonOptions('PATCH', body));
+    globalNotice('用户已更新', 'ok');
+    await loadUsers(userOffset);
+  } catch (e) { globalNotice(e.message, 'err'); }
+}
+
+// ---------------------------------------------------------------- 内容与客服
+async function loadContent() {
+  const [fb, ss] = await Promise.all([api('/api/admin/feedback'), api('/api/admin/chat/sessions')]);
+  const rows = (fb.items || []).map(function (x) {
+    return '<tr><td>' + x.id + '</td><td>' + escapeHtml(x.username) + '</td><td>' + x.listing_id + '</td>' +
+      '<td>' + escapeHtml(x.action) + '</td><td>' + escapeHtml(shortTime(x.updated_at_iso)) + '</td></tr>';
+  });
+  table('feedback-table', ['ID', '用户', '房源', '动作', '时间'], rows);
+  const srows = (ss.items || []).map(function (x) {
+    return '<tr><td>' + escapeHtml(x.username) + '</td><td>' + x.message_count + '</td>' +
+      '<td>' + escapeHtml(shortTime(x.created_at_iso)) + '</td>' +
+      '<td><button type="button" class="btn small" data-chat-id="' + escapeHtml(x.id) + '">查看消息</button></td></tr>';
+  });
+  table('sessions-table', ['用户', '消息数', '创建时间', '操作'], srows);
+  document.querySelectorAll('[data-chat-id]').forEach(function (b) {
+    b.addEventListener('click', async function () {
+      try {
+        const d = await api('/api/admin/chat/sessions/' + encodeURIComponent(b.dataset.chatId) + '/messages');
+        const el = document.getElementById('chat-detail');
+        el.hidden = false;
+        el.innerHTML = '<h3>会话 ' + escapeHtml(b.dataset.chatId) + '</h3><ul class="timeline">' +
+          ((d.items || []).map(function (m) {
+            return '<li><b>' + escapeHtml(m.role) + '</b> · ' + escapeHtml(m.content) + '</li>';
+          }).join('') || '<li>暂无消息</li>') + '</ul>';
+      } catch (e) { globalNotice(e.message, 'err'); }
+    });
+  });
+}
+
+// ---------------------------------------------------------------- 设置与审计
+async function loadSettings() {
+  const [set, log] = await Promise.all([api('/api/admin/settings'), api('/api/admin/audit-log')]);
+  const labels = { allow_same_day_cancel: '允许入住当天取消（0/1）', payment_timeout_minutes: '支付超时（分钟）', initial_rooms: '默认房间数' };
+  document.getElementById('settings-box').innerHTML = (set.keys || []).map(function (k) {
+    return '<div class="toolbar"><label style="font-size:12px;min-width:170px">' + escapeHtml(labels[k] || k) + '</label>' +
+      '<input type="text" id="set-' + k + '" value="' + escapeHtml(set.items[k] || '') + '" style="width:90px">' +
+      (canAdmin() ? '<button type="button" class="btn small" data-setting-key="' + k + '">保存</button>' : '') + '</div>';
+  }).join('');
+  document.querySelectorAll('[data-setting-key]').forEach(function (b) {
+    b.addEventListener('click', async function () {
+      const k = b.dataset.settingKey;
+      try {
+        await api('/api/admin/settings', jsonOptions('PATCH', { key: k, value: document.getElementById('set-' + k).value }));
+        globalNotice('配置已生效', 'ok');
+        await loadSettings();
+      } catch (e) { globalNotice(e.message, 'err'); }
+    });
+  });
+  const rows = (log.items || []).map(function (r) {
+    return '<tr><td>' + escapeHtml(shortTime(r.created_at_iso)) + '</td><td>' + escapeHtml(r.actor_name) + '</td>' +
+      '<td>' + escapeHtml(r.action) + '</td><td>' + escapeHtml(r.target_type) + ' #' + escapeHtml(r.target_id) + '</td>' +
+      '<td>' + escapeHtml(r.ip || '') + '</td></tr>';
+  });
+  table('audit-table', ['时间', '操作人', '动作', '目标', 'IP'], rows);
+}
+
+// ---------------------------------------------------------------- 事件绑定
 document.getElementById('upload-btn').addEventListener('click', uploadFiles);
 document.getElementById('listing-search').addEventListener('input', renderListings);
 document.getElementById('logout-btn').addEventListener('click', function () {
   window.localStorage.removeItem('homestay_token');
   window.location.replace('login.html?mode=login');
 });
+document.getElementById('overview-refresh').addEventListener('click', function () { setView('overview'); });
+document.getElementById('listing-save').addEventListener('click', saveListing);
+document.getElementById('listing-online').addEventListener('click', function () { toggleOnline(true); });
+document.getElementById('listing-offline').addEventListener('click', function () { toggleOnline(false); });
+document.getElementById('inv-load').addEventListener('click', loadInventory);
+document.getElementById('inv-save').addEventListener('click', saveCapacity);
+document.getElementById('o-search').addEventListener('click', function () { loadOrders(0); });
+document.getElementById('o-reset').addEventListener('click', function () {
+  ['o-status', 'o-keyword', 'o-from', 'o-to'].forEach(function (id) { document.getElementById(id).value = ''; });
+  loadOrders(0);
+});
+document.getElementById('p-search').addEventListener('click', function () { loadPayments(0); });
+document.getElementById('u-search').addEventListener('click', function () { loadUsers(0); });
+document.getElementById('a-refresh').addEventListener('click', loadSettings);
 bootstrap();
 </script>
 </body>

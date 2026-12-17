@@ -101,14 +101,47 @@ _RAW: list[dict] = [
 ]
 
 
+def resolve_listings(include_offline: bool = False) -> list[Listing]:
+    """把内存种子数据与后台覆盖表合并，构造 Listing 列表。
+
+    公开口径默认过滤下架房源；后台与库存初始化用 include_offline=True。
+    覆盖字段为空时沿用种子值，因此历史数据与现有测试完全兼容。
+    """
+    from app import database  # 延迟导入，避免 database <-> seed 循环依赖
+
+    overrides = database.get_listing_overrides()
+    result = []
+    for raw in _RAW:
+        ov = overrides.get(raw["id"])
+        if ov and not include_offline and not ov["is_online"]:
+            continue
+        merged = dict(raw)
+        if ov:
+            for key, value in ov.items():
+                if key in merged and value is not None:
+                    merged[key] = value
+            if ov.get("tags") is not None:
+                merged["tags"] = ov["tags"]
+        result.append(Listing(**merged))
+    return result
+
+
 def load_listings() -> list[Listing]:
-    """返回全部种子房源。"""
-    return [Listing(**item) for item in _RAW]
+    """公开房源列表（自动应用后台编辑并过滤下架）。"""
+    return resolve_listings(include_offline=False)
+
+
+def load_all_listings() -> list[Listing]:
+    """含下架房源的全量列表（后台与库存初始化用）。"""
+    return resolve_listings(include_offline=True)
+
+
+def resolve_listing(listing_id: int) -> Listing | None:
+    """按 id 取单个房源，含下架（历史订单详情仍能展示房源信息）。"""
+    return next((item for item in resolve_listings(include_offline=True)
+                 if item.id == listing_id), None)
 
 
 def get_listing_by_id(listing_id: int) -> Listing | None:
-    """按 id 查找房源。"""
-    for item in _RAW:
-        if item["id"] == listing_id:
-            return Listing(**item)
-    return None
+    """兼容既有调用点：等价于 resolve_listing。"""
+    return resolve_listing(listing_id)

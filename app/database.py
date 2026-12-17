@@ -29,6 +29,11 @@ ORDER_STATUSES = (
     "pending_payment", "confirmed", "checked_in", "checked_out", "cancelled", "no_show",
 )
 PAYMENT_STATUSES = ("pending", "paid", "failed", "closed", "refund_pending", "refunded")
+# 后台角色：viewer 只读、operator 可处理订单/内容、admin 全部
+ROLES = ("user", "viewer", "operator", "admin")
+ROLE_LEVEL = {"user": 0, "viewer": 1, "operator": 2, "admin": 3}
+# 允许在后台运行时修改的配置（其余配置仍由 .env 决定）
+SETTING_KEYS = ("allow_same_day_cancel", "payment_timeout_minutes", "initial_rooms")
 # 支付配置：默认自建 Mock 收银台；库存保留时长（分钟）；币种；金额按「分」存储
 PAYMENT_PROVIDER = os.getenv("PAYMENT_PROVIDER", "mock").strip().lower() or "mock"
 PAYMENT_TIMEOUT_MINUTES = int(os.getenv("PAYMENT_TIMEOUT_MINUTES", "15") or 15)
@@ -192,6 +197,32 @@ def _backfill_legacy_bookings(conn) -> None:
         })
 
 
+
+def _migrate_admin_roles(conn) -> None:
+    """老库 is_admin=1 的用户自动升级为 admin 角色（幂等）。"""
+    _exec(conn, """
+        UPDATE users SET role = 'admin'
+        WHERE is_admin = 1 AND (role IS NULL OR role = '' OR role = 'user')
+    """)
+
+
+def _load_runtime_settings(conn) -> None:
+    """把后台可写配置载入模块级常量，覆盖 .env 默认值。"""
+    global CANCEL_SAME_DAY, PAYMENT_TIMEOUT_MINUTES, INITIAL_ROOMS
+    rows = _exec(conn, "SELECT key, value FROM admin_settings").fetchall()
+    for row in rows:
+        key, value = str(row[0]), str(row[1])
+        try:
+            if key == "allow_same_day_cancel":
+                CANCEL_SAME_DAY = value == "1"
+            elif key == "payment_timeout_minutes":
+                PAYMENT_TIMEOUT_MINUTES = max(1, min(1440, int(value)))
+            elif key == "initial_rooms":
+                INITIAL_ROOMS = max(1, min(50, int(value)))
+        except (ValueError, TypeError):
+            continue
+
+
 def init_db() -> None:
     """建表（幂等），并对旧 SQLite 库做列迁移与重复数据清理。"""
     if not _is_postgres():
@@ -208,7 +239,11 @@ def init_db() -> None:
             )
         """.format(integer_primary_key=integer_primary_key))
         # 管理员标记：老库通过幂等 introspection 补列
-        _ensure_columns(conn, "users", {"is_admin": "INTEGER NOT NULL DEFAULT 0"})
+        _ensure_columns(conn, "users", {
+            "is_admin": "INTEGER NOT NULL DEFAULT 0",
+            "role": "TEXT NOT NULL DEFAULT 'user'",
+            "is_active": "INTEGER NOT NULL DEFAULT 1",
+        })
         _exec(conn, """
             CREATE TABLE IF NOT EXISTS feedback (
                 id {integer_primary_key},
@@ -396,12 +431,58 @@ def init_db() -> None:
             )
         """.format(integer_primary_key=integer_primary_key))
         _exec(conn, "CREATE INDEX IF NOT EXISTS idx_listing_images_listing ON listing_images(listing_id, sort_order, id)")
+        # 后台操作审计：所有 /api/admin/* 写操作在事务内落一条
+        _exec(conn, """
+            CREATE TABLE IF NOT EXISTS admin_audit_log (
+                id {integer_primary_key},
+                actor_id INTEGER NOT NULL DEFAULT 0,
+                actor_name TEXT NOT NULL DEFAULT '',
+                action TEXT NOT NULL,
+                target_type TEXT NOT NULL DEFAULT '',
+                target_id TEXT NOT NULL DEFAULT '',
+                before_json TEXT NOT NULL DEFAULT '',
+                after_json TEXT NOT NULL DEFAULT '',
+                ip TEXT NOT NULL DEFAULT '',
+                created_at BIGINT NOT NULL DEFAULT 0
+            )
+        """.format(integer_primary_key=integer_primary_key))
+        _exec(conn, "CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit_log(created_at DESC, id DESC)")
+        # 后台运行时配置（白名单 key，启动加载覆盖内存常量）
+        _exec(conn, """
+            CREATE TABLE IF NOT EXISTS admin_settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL DEFAULT '',
+                updated_by INTEGER NOT NULL DEFAULT 0,
+                updated_at BIGINT NOT NULL DEFAULT 0
+            )
+        """)
+        # 房源覆盖层：种子房源只读，后台编辑写入此表，读取时与 _RAW 合并
+        _exec(conn, """
+            CREATE TABLE IF NOT EXISTS listing_overrides (
+                listing_id INTEGER PRIMARY KEY,
+                title TEXT,
+                location TEXT,
+                price_per_night INTEGER,
+                rating REAL,
+                tags_json TEXT,
+                description TEXT,
+                max_guests INTEGER,
+                bedrooms INTEGER,
+                lat REAL,
+                lng REAL,
+                is_online INTEGER NOT NULL DEFAULT 1,
+                updated_by INTEGER NOT NULL DEFAULT 0,
+                updated_at BIGINT NOT NULL DEFAULT 0
+            )
+        """)
         _exec(conn, "CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON chat_messages(session_id, id)")
         _backfill_legacy_bookings(conn)
         _exec(conn, "CREATE UNIQUE INDEX IF NOT EXISTS idx_bookings_code ON bookings(code)")
         _exec(conn, "CREATE UNIQUE INDEX IF NOT EXISTS idx_bookings_idem ON bookings(client_id, idempotency_key)")
         if _is_postgres():
             _migrate_postgres_timestamps(conn)
+        _migrate_admin_roles(conn)
+        _load_runtime_settings(conn)
 
 
 # ---------------------------------------------------------------- 房源库存与预订
@@ -449,10 +530,10 @@ def ensure_inventory() -> None:
     旧版 inventory 表保留作为房源容量基线；按夜库存 room_inventory 在
     首次查询/预订某一天时惰性建行（total_rooms=INITIAL_ROOMS）。
     """
-    from app.seed import load_listings  # 延迟导入，避免 seed 与 database 的加载顺序耦合
+    from app.seed import load_all_listings  # 延迟导入，避免加载顺序耦合
 
     init_db()
-    rows = [{"lid": item.id, "n": INITIAL_ROOMS} for item in load_listings()]
+    rows = [{"lid": item.id, "n": INITIAL_ROOMS} for item in load_all_listings()]
     if not rows:
         return
     with _conn() as conn:
@@ -489,7 +570,7 @@ def get_available_rooms(listing_id: int, day: date | None = None) -> int:
 
 def get_all_available_rooms(day: date | None = None) -> dict[int, int]:
     """批量读取全部房源某天（默认今天）的余量，供列表/推荐一次注入。"""
-    from app.seed import load_listings
+    from app.seed import load_all_listings
 
     init_db()
     day = day or today_local()
@@ -498,7 +579,7 @@ def get_all_available_rooms(day: date | None = None) -> dict[int, int]:
             SELECT listing_id, total_rooms, booked_rooms FROM room_inventory
             WHERE stay_date = :d
         """, {"d": _iso(day)}).fetchall()
-    result = {item.id: INITIAL_ROOMS for item in load_listings()}
+    result = {item.id: INITIAL_ROOMS for item in load_all_listings()}
     for row in rows:
         result[int(row[0])] = max(0, int(row[1]) - int(row[2]))
     return result
@@ -785,10 +866,10 @@ def _release_nights(conn, booking_id: int, stay_date_gte: date | None = None) ->
     return len(rows)
 
 
-def _owned_booking(conn, booking_id: int, client_id: str):
-    """取订单并校验归属；不存在或非本人统一返回 404（不暴露他人订单存在性）。"""
+def _owned_booking(conn, booking_id: int, client_id: str, acting_as_admin: bool = False):
+    """取订单并校验归属；用户侧非本人统一 404，后台代办需显式开启并已在接口层鉴权。"""
     row = conn.execute(text("SELECT * FROM bookings WHERE id = :id"), {"id": booking_id}).fetchone()
-    if row is None or str(row._mapping["client_id"]) != str(client_id):
+    if row is None or (not acting_as_admin and str(row._mapping["client_id"]) != str(client_id)):
         raise _BookingFailure("NOT_FOUND", "订单不存在", 404)
     return row
 
@@ -878,7 +959,8 @@ def expire_unpaid_bookings() -> int:
     return expired
 
 
-def cancel_booking(booking_id: int, client_id: str, reason: str = "") -> tuple[bool, dict]:
+def cancel_booking(booking_id: int, client_id: str, reason: str = "",
+                   acting_as_admin: bool = False, actor: str = "") -> tuple[bool, dict]:
     """取消订单：仅本人。
 
     - pending_payment（未支付）：关闭支付单并释放全部占用夜，随时可取消；
@@ -892,7 +974,7 @@ def cancel_booking(booking_id: int, client_id: str, reason: str = "") -> tuple[b
         with engine.begin() as conn:
             if not _is_postgres():
                 conn.exec_driver_sql("BEGIN IMMEDIATE")
-            row = _owned_booking(conn, booking_id, client_id)
+            row = _owned_booking(conn, booking_id, client_id, acting_as_admin)
             status = str(row._mapping["status"])
             payment_no = row._mapping.get("payment_no")
             now = time.time_ns()
@@ -918,7 +1000,7 @@ def cancel_booking(booking_id: int, client_id: str, reason: str = "") -> tuple[b
                         cancel_reason = :r, updated_at = :ts WHERE id = :id
                 """), {"ts": now, "r": reason or "", "id": booking_id})
                 _insert_booking_event(conn, booking_id, "pending_payment", "cancelled",
-                                      client_id, reason or "取消未支付订单", now)
+                                      (actor or client_id), reason or "取消未支付订单", now)
                 updated = conn.execute(text("SELECT * FROM bookings WHERE id = :id"),
                                        {"id": booking_id}).fetchone()
                 data = _booking_to_dict(updated)
@@ -928,7 +1010,7 @@ def cancel_booking(booking_id: int, client_id: str, reason: str = "") -> tuple[b
             if status != "confirmed":
                 raise _BookingFailure("INVALID_STATE", _status_error(status, "取消"), 409)
             ci = _as_date(row._mapping["check_in"])
-            if not CANCEL_SAME_DAY and today_local() >= ci:
+            if not acting_as_admin and not CANCEL_SAME_DAY and today_local() >= ci:
                 raise _BookingFailure("CANCEL_DEADLINE", "入住当天及之后不可取消", 409)
 
             refunded = False
@@ -955,7 +1037,7 @@ def cancel_booking(booking_id: int, client_id: str, reason: str = "") -> tuple[b
                 UPDATE bookings SET status = 'cancelled', cancelled_at = :ts,
                     cancel_reason = :r, updated_at = :ts WHERE id = :id
             """), {"ts": now, "r": reason or "", "id": booking_id})
-            _insert_booking_event(conn, booking_id, "confirmed", "cancelled", client_id, note, now)
+            _insert_booking_event(conn, booking_id, "confirmed", "cancelled", (actor or client_id), note, now)
             updated = conn.execute(text("SELECT * FROM bookings WHERE id = :id"),
                                    {"id": booking_id}).fetchone()
             data = _booking_to_dict(updated)
@@ -966,7 +1048,8 @@ def cancel_booking(booking_id: int, client_id: str, reason: str = "") -> tuple[b
         return False, exc.payload
 
 
-def check_in_booking(booking_id: int, client_id: str) -> tuple[bool, dict]:
+def check_in_booking(booking_id: int, client_id: str,
+                     acting_as_admin: bool = False, actor: str = "") -> tuple[bool, dict]:
     """办理入住：仅本人、待入住状态、入住日当天至离店日前。"""
     expire_no_shows()
     init_db()
@@ -975,7 +1058,7 @@ def check_in_booking(booking_id: int, client_id: str) -> tuple[bool, dict]:
         with engine.begin() as conn:
             if not _is_postgres():
                 conn.exec_driver_sql("BEGIN IMMEDIATE")
-            row = _owned_booking(conn, booking_id, client_id)
+            row = _owned_booking(conn, booking_id, client_id, acting_as_admin)
             status = str(row._mapping["status"])
             if status != "confirmed":
                 raise _BookingFailure("INVALID_STATE", _status_error(status, "办理入住"), 409)
@@ -994,7 +1077,7 @@ def check_in_booking(booking_id: int, client_id: str) -> tuple[bool, dict]:
             conn.execute(text("""
                 INSERT INTO booking_events (booking_id, from_status, to_status, actor, note, created_at)
                 VALUES (:bid, 'confirmed', 'checked_in', :actor, '办理入住', :ts)
-            """), {"bid": booking_id, "actor": client_id, "ts": now})
+            """), {"bid": booking_id, "actor": actor or client_id, "ts": now})
             updated = conn.execute(text("SELECT * FROM bookings WHERE id = :id"),
                                    {"id": booking_id}).fetchone()
             return True, _booking_to_dict(updated)
@@ -1002,7 +1085,8 @@ def check_in_booking(booking_id: int, client_id: str) -> tuple[bool, dict]:
         return False, exc.payload
 
 
-def check_out_booking(booking_id: int, client_id: str) -> tuple[bool, dict]:
+def check_out_booking(booking_id: int, client_id: str,
+                      acting_as_admin: bool = False, actor: str = "") -> tuple[bool, dict]:
     """办理退房：仅本人、已入住状态；支持提前退房并释放今天及之后的未住夜。"""
     init_db()
     engine = _get_engine()
@@ -1010,7 +1094,7 @@ def check_out_booking(booking_id: int, client_id: str) -> tuple[bool, dict]:
         with engine.begin() as conn:
             if not _is_postgres():
                 conn.exec_driver_sql("BEGIN IMMEDIATE")
-            row = _owned_booking(conn, booking_id, client_id)
+            row = _owned_booking(conn, booking_id, client_id, acting_as_admin)
             status = str(row._mapping["status"])
             if status != "checked_in":
                 msg = "尚未办理入住，不能退房" if status == "confirmed" else _status_error(status, "退房")
@@ -1026,7 +1110,7 @@ def check_out_booking(booking_id: int, client_id: str) -> tuple[bool, dict]:
             conn.execute(text("""
                 INSERT INTO booking_events (booking_id, from_status, to_status, actor, note, created_at)
                 VALUES (:bid, 'checked_in', 'checked_out', :actor, :note, :ts)
-            """), {"bid": booking_id, "actor": client_id, "note": note, "ts": now})
+            """), {"bid": booking_id, "actor": actor or client_id, "note": note, "ts": now})
             updated = conn.execute(text("SELECT * FROM bookings WHERE id = :id"),
                                    {"id": booking_id}).fetchone()
             return True, _booking_to_dict(updated)
@@ -1366,7 +1450,7 @@ def user_exists(user_id: int) -> bool:
     init_db()
     with _conn() as conn:
         return _exec(conn,
-            "SELECT 1 FROM users WHERE id = :uid",
+            "SELECT 1 FROM users WHERE id = :uid AND is_active = 1",
             {"uid": user_id},
         ).fetchone() is not None
 
@@ -1445,11 +1529,11 @@ def load_chat_history(session_id: str, limit: int = 20) -> list[dict]:
 # ---------------------------------------------------------------- 管理员与房源图片
 
 def is_admin_user(user_id: int) -> bool:
-    """查询用户是否为管理员。"""
+    """查询用户是否为管理员（以 role 为准，兼容老 is_admin 列）。"""
     init_db()
     with _conn() as conn:
-        row = _exec(conn, "SELECT is_admin FROM users WHERE id = :uid", {"uid": user_id}).fetchone()
-    return bool(row and int(row[0]) == 1)
+        row = _exec(conn, "SELECT role, is_admin FROM users WHERE id = :uid", {"uid": user_id}).fetchone()
+    return bool(row and (str(row[0]) == "admin" or int(row[1] or 0) == 1))
 
 
 def ensure_admin_user(username: str, password_hash: str) -> int | None:
@@ -1464,13 +1548,13 @@ def ensure_admin_user(username: str, password_hash: str) -> int | None:
         row = _exec(conn, "SELECT id FROM users WHERE username = :u", {"u": username}).fetchone()
         if row is None:
             result = conn.execute(text(
-                "INSERT INTO users (username, password_hash, created_at, is_admin) "
-                "VALUES (:u, :p, :ts, 1) RETURNING id"
+                "INSERT INTO users (username, password_hash, created_at, is_admin, role) "
+                "VALUES (:u, :p, :ts, 1, 'admin') RETURNING id"
             ), {"u": username, "p": password_hash, "ts": time.time_ns()})
             uid = int(result.fetchone()[0])
         else:
             uid = int(row[0])
-            _exec(conn, "UPDATE users SET is_admin = 1 WHERE id = :uid", {"uid": uid})
+            _exec(conn, "UPDATE users SET is_admin = 1, role = 'admin' WHERE id = :uid", {"uid": uid})
     return uid
 
 
@@ -1615,3 +1699,666 @@ def delete_listing_image(image_id: int) -> dict | None:
             if nxt:
                 _exec(conn, "UPDATE listing_images SET is_cover = 1 WHERE id = :iid", {"iid": int(nxt[0])})
     return info
+
+
+# ---------------------------------------------------------------- 运营后台：角色、审计与设置
+
+def get_user_role(user_id: int) -> tuple[str, bool]:
+    """返回 (role, is_active)；用户不存在视为停用。"""
+    init_db()
+    with _conn() as conn:
+        row = _exec(conn, "SELECT role, is_active FROM users WHERE id = :uid",
+                    {"uid": user_id}).fetchone()
+    return (str(row[0] or "user"), bool(row[1])) if row else ("user", False)
+
+
+def write_audit_log(
+    actor_id: int, actor_name: str, action: str,
+    target_type: str = "", target_id: str = "",
+    before: str = "", after: str = "", ip: str = "",
+) -> None:
+    """记录后台写操作；调用方通常在同一事务外调用，失败不影响主流程。"""
+    init_db()
+    with _conn() as conn:
+        _exec(conn, """
+            INSERT INTO admin_audit_log (
+                actor_id, actor_name, action, target_type, target_id,
+                before_json, after_json, ip, created_at
+            ) VALUES (:aid, :aname, :act, :ttype, :tid, :before, :after, :ip, :ts)
+        """, {
+            "aid": actor_id, "aname": actor_name[:64], "act": action[:64],
+            "ttype": target_type[:32], "tid": str(target_id)[:64],
+            "before": before[:2000], "after": after[:2000], "ip": ip[:64],
+            "ts": time.time_ns(),
+        })
+
+
+def list_audit_log(limit: int = 50, offset: int = 0, action: str = "",
+                   actor_id: int | None = None) -> tuple[int, list[dict]]:
+    init_db()
+    where, params = [], {"lim": limit, "off": offset}
+    if action:
+        where.append("action = :act"); params["act"] = action
+    if actor_id is not None:
+        where.append("actor_id = :aid"); params["aid"] = actor_id
+    clause = (" WHERE " + " AND ".join(where)) if where else ""
+    with _conn() as conn:
+        total = int(_exec(conn, "SELECT COUNT(*) FROM admin_audit_log" + clause, params).fetchone()[0])
+        rows = _exec(conn, "SELECT * FROM admin_audit_log" + clause +
+                     " ORDER BY created_at DESC, id DESC LIMIT :lim OFFSET :off", params).fetchall()
+    return total, [dict(r._mapping) for r in rows]
+
+
+def get_settings() -> dict:
+    """返回当前生效的后台配置（默认值 + 覆盖值）。"""
+    init_db()
+    out = {
+        "allow_same_day_cancel": "1" if CANCEL_SAME_DAY else "0",
+        "payment_timeout_minutes": str(PAYMENT_TIMEOUT_MINUTES),
+        "initial_rooms": str(INITIAL_ROOMS),
+    }
+    with _conn() as conn:
+        rows = _exec(conn, "SELECT key, value, updated_by, updated_at FROM admin_settings").fetchall()
+    for r in rows:
+        out[str(r[0])] = str(r[1])
+    return out
+
+
+def set_setting(key: str, value: str, actor_id: int) -> bool:
+    """写入白名单配置并立即更新内存常量；非法 key 返回 False。"""
+    global CANCEL_SAME_DAY, PAYMENT_TIMEOUT_MINUTES, INITIAL_ROOMS
+    if key not in SETTING_KEYS:
+        return False
+    try:
+        if key == "allow_same_day_cancel":
+            if value not in ("0", "1"):
+                return False
+            new_value = "1" if value == "1" else "0"
+        else:
+            bound = (1, 1440) if key == "payment_timeout_minutes" else (1, 50)
+            num = int(value)
+            if not bound[0] <= num <= bound[1]:
+                return False
+            new_value = str(num)
+    except (ValueError, TypeError):
+        return False
+    init_db()
+    with _conn() as conn:
+        _exec(conn, """
+            INSERT INTO admin_settings (key, value, updated_by, updated_at)
+            VALUES (:k, :v, :uid, :ts)
+            ON CONFLICT(key) DO UPDATE SET
+                value = excluded.value, updated_by = excluded.updated_by,
+                updated_at = excluded.updated_at
+        """, {"k": key, "v": new_value, "uid": actor_id, "ts": time.time_ns()})
+        _load_runtime_settings(conn)
+    return True
+
+
+def list_users_admin(limit: int = 50, offset: int = 0, keyword: str = "",
+                     role: str = "") -> tuple[int, list[dict]]:
+    """后台用户列表：附带订单数、有效消费与反馈数（跨用户聚合）。"""
+    init_db()
+    where, params = [], {"lim": limit, "off": offset}
+    if keyword:
+        where.append("u.username LIKE :kw"); params["kw"] = "%" + keyword[:64] + "%"
+    if role:
+        where.append("u.role = :r"); params["r"] = role
+    clause = (" WHERE " + " AND ".join(where)) if where else ""
+    with _conn() as conn:
+        total = int(_exec(conn, "SELECT COUNT(*) FROM users u" + clause, params).fetchone()[0])
+        rows = _exec(conn, """
+            SELECT u.id, u.username, u.role, u.is_admin, u.is_active, u.created_at,
+                   (SELECT COUNT(*) FROM bookings b WHERE b.client_id = 'u_' || CAST(u.id AS TEXT)
+                      AND b.status NOT IN ('cancelled','pending_payment')) AS order_count,
+                   (SELECT COALESCE(SUM(b.total_price),0) FROM bookings b
+                      WHERE b.client_id = 'u_' || CAST(u.id AS TEXT)
+                        AND b.status NOT IN ('cancelled','pending_payment')) AS total_spent,
+                   (SELECT COUNT(*) FROM feedback f
+                      WHERE f.client_id = 'u_' || CAST(u.id AS TEXT)) AS feedback_count
+            FROM users u
+        """ + clause + " ORDER BY u.id ASC LIMIT :lim OFFSET :off", params).fetchall()
+    return total, [dict(r._mapping) for r in rows]
+
+
+def update_user_admin(user_id: int, role: str | None = None,
+                      is_active: bool | None = None) -> dict | None:
+    """修改用户角色/启停；返回 before 快照，供审计与冲突检查。"""
+    init_db()
+    if role is not None and role not in ROLES:
+        return None
+    with _conn() as conn:
+        row = _exec(conn, "SELECT id, username, role, is_active FROM users WHERE id = :uid",
+                    {"uid": user_id}).fetchone()
+        if row is None:
+            return None
+        before = dict(row._mapping)
+        if role is not None:
+            _exec(conn, "UPDATE users SET role = :r WHERE id = :uid", {"r": role, "uid": user_id})
+            if role == "admin":
+                _exec(conn, "UPDATE users SET is_admin = 1 WHERE id = :uid", {"uid": user_id})
+            elif role != "admin":
+                _exec(conn, "UPDATE users SET is_admin = 0 WHERE id = :uid", {"uid": user_id})
+        if is_active is not None:
+            _exec(conn, "UPDATE users SET is_active = :a WHERE id = :uid",
+                  {"a": 1 if is_active else 0, "uid": user_id})
+        updated = _exec(conn, "SELECT id, username, role, is_active FROM users WHERE id = :uid",
+                        {"uid": user_id}).fetchone()
+        return {"before": before, "after": dict(updated._mapping)}
+
+
+def count_active_admins() -> int:
+    init_db()
+    with _conn() as conn:
+        row = _exec(conn, "SELECT COUNT(*) FROM users WHERE role = 'admin' AND is_active = 1").fetchone()
+    return int(row[0])
+
+
+def get_username(user_id: int) -> str:
+    """按 id 取用户名（后台审计日志展示用）。"""
+    init_db()
+    with _conn() as conn:
+        row = _exec(conn, "SELECT username FROM users WHERE id = :uid", {"uid": user_id}).fetchone()
+    return str(row[0]) if row else ""
+
+
+# ---------------------------------------------------------------- 运营后台：房源覆盖与库存
+
+OVERRIDE_FIELDS = (
+    "title", "location", "price_per_night", "rating", "tags_json",
+    "description", "max_guests", "bedrooms", "lat", "lng",
+)
+
+
+def _override_to_dict(row) -> dict:
+    import json
+    m = row._mapping
+    out = {k: (m[k] if m[k] is not None else None) for k in OVERRIDE_FIELDS}
+    out["listing_id"] = int(m["listing_id"])
+    out["is_online"] = bool(m["is_online"])
+    out["updated_by"] = int(m["updated_by"])
+    out["updated_at"] = int(m["updated_at"])
+    try:
+        out["tags"] = json.loads(out["tags_json"]) if out["tags_json"] else None
+    except (ValueError, TypeError):
+        out["tags"] = None
+    return out
+
+
+def get_listing_overrides() -> dict[int, dict]:
+    """批量取覆盖记录（seed 合并时一次查询，避免 N+1）。
+
+    不调用 init_db()：seed 可能在 init_db 的旧订单回填过程中被访问，
+    重入建表会造成 SQLite 写锁冲突；表尚未创建时按「无覆盖」处理。
+    """
+    try:
+        with _conn() as conn:
+            rows = _exec(conn, "SELECT * FROM listing_overrides").fetchall()
+    except Exception:
+        return {}
+    return {int(r._mapping["listing_id"]): _override_to_dict(r) for r in rows}
+
+
+def get_listing_override(listing_id: int) -> dict | None:
+    init_db()
+    with _conn() as conn:
+        row = _exec(conn, "SELECT * FROM listing_overrides WHERE listing_id = :lid",
+                    {"lid": listing_id}).fetchone()
+    return _override_to_dict(row) if row else None
+
+
+def upsert_listing_override(listing_id: int, fields: dict, actor_id: int = 0) -> dict:
+    """写入房源字段覆盖；只接受白名单字段，空值不覆盖。返回完整覆盖记录。"""
+    import json
+    init_db()
+    clean = {k: v for k, v in fields.items() if k in OVERRIDE_FIELDS and v is not None}
+    if "tags" in fields and fields["tags"] is not None:
+        clean["tags_json"] = json.dumps(fields["tags"], ensure_ascii=False)
+    with _conn() as conn:
+        exists = _exec(conn, "SELECT 1 FROM listing_overrides WHERE listing_id = :lid",
+                       {"lid": listing_id}).fetchone()
+        if not exists:
+            _exec(conn, """
+                INSERT INTO listing_overrides (listing_id, updated_by, updated_at)
+                VALUES (:lid, :uid, :ts)
+            """, {"lid": listing_id, "uid": actor_id, "ts": time.time_ns()})
+        if clean:
+            sets = ", ".join("%s = :%s" % (k, k) for k in clean)
+            _exec(conn, "UPDATE listing_overrides SET " + sets +
+                  ", updated_by = :uid, updated_at = :ts WHERE listing_id = :lid",
+                  {**clean, "uid": actor_id, "ts": time.time_ns(), "lid": listing_id})
+        else:
+            _exec(conn, "UPDATE listing_overrides SET updated_by = :uid, updated_at = :ts WHERE listing_id = :lid",
+                  {"uid": actor_id, "ts": time.time_ns(), "lid": listing_id})
+        row = _exec(conn, "SELECT * FROM listing_overrides WHERE listing_id = :lid",
+                    {"lid": listing_id}).fetchone()
+    return _override_to_dict(row)
+
+
+def set_listing_online(listing_id: int, online: bool, actor_id: int = 0) -> dict | None:
+    """上下架；无覆盖记录时按上架默认值建一行。"""
+    init_db()
+    with _conn() as conn:
+        exists = _exec(conn, "SELECT 1 FROM listing_overrides WHERE listing_id = :lid",
+                       {"lid": listing_id}).fetchone()
+        if not exists:
+            _exec(conn, """
+                INSERT INTO listing_overrides (listing_id, is_online, updated_by, updated_at)
+                VALUES (:lid, :on, :uid, :ts)
+            """, {"lid": listing_id, "on": 1 if online else 0,
+                  "uid": actor_id, "ts": time.time_ns()})
+        else:
+            _exec(conn, """
+                UPDATE listing_overrides SET is_online = :on, updated_by = :uid, updated_at = :ts
+                WHERE listing_id = :lid
+            """, {"on": 1 if online else 0, "uid": actor_id,
+                  "ts": time.time_ns(), "lid": listing_id})
+        row = _exec(conn, "SELECT * FROM listing_overrides WHERE listing_id = :lid",
+                    {"lid": listing_id}).fetchone()
+    return _override_to_dict(row)
+
+
+def get_inventory_admin(listing_id: int, start: date, end: date) -> list[dict]:
+    """后台日历：逐日返回总容量/已占用/剩余，未建行按默认容量。"""
+    init_db()
+    days = []
+    day = start
+    while day < end:
+        with _conn() as conn:
+            row = _exec(conn, """
+                SELECT total_rooms, booked_rooms FROM room_inventory
+                WHERE listing_id = :lid AND stay_date = :d
+            """, {"lid": listing_id, "d": _iso(day)}).fetchone()
+        total = int(row[0]) if row else INITIAL_ROOMS
+        booked = int(row[1]) if row else 0
+        days.append({"date": _iso(day), "total_rooms": total,
+                     "booked_rooms": booked, "remaining": max(0, total - booked)})
+        day += timedelta(days=1)
+    return days
+
+
+def update_inventory_capacity(listing_id: int, days: list[date],
+                             total_rooms: int, actor_id: int = 0) -> tuple[bool, str]:
+    """批量调整某房源若干夜的总容量；不得低于已占用，按日期升序写入。"""
+    init_db()
+    if not days or not 1 <= total_rooms <= 50:
+        return False, "容量须在 1~50 之间且至少选择一天"
+    ordered = sorted(set(_iso(d) for d in days))
+    with _conn() as conn:
+        for day in ordered:
+            row = _exec(conn, """
+                SELECT booked_rooms FROM room_inventory
+                WHERE listing_id = :lid AND stay_date = :d
+            """, {"lid": listing_id, "d": day}).fetchone()
+            booked = int(row[0]) if row else 0
+            if booked > total_rooms:
+                return False, "%s 已占用 %d 间，不能下调到 %d 间" % (day, booked, total_rooms)
+        for day in ordered:
+            _ensure_inventory_row(conn, listing_id, _as_date(day))
+            _exec(conn, """
+                UPDATE room_inventory SET total_rooms = :n
+                WHERE listing_id = :lid AND stay_date = :d
+            """, {"n": total_rooms, "lid": listing_id, "d": day})
+    return True, ""
+
+
+# ---------------------------------------------------------------- 运营后台：全局查询与代办
+
+_VALID_ORDER_STATUSES = ORDER_STATUSES
+
+
+def _ops_listings(include_offline: bool = False):
+    """延迟导入 seed，避免 database <-> seed 循环依赖。"""
+    from app.seed import resolve_listings
+    return resolve_listings(include_offline=include_offline)
+
+
+def _ns_to_day(ns) -> str:
+    """纳秒（兼容早期秒级）时间戳 -> 北京时间自然日 ISO 字符串。"""
+    try:
+        v = int(ns or 0)
+        return datetime.fromtimestamp(v / 1e9 if v > 1e12 else v, tz=LOCAL_TZ).date().isoformat()
+    except Exception:
+        return today_local().isoformat()
+
+
+def _ns_to_iso(ns) -> str:
+    try:
+        v = int(ns or 0)
+        return datetime.fromtimestamp(v / 1e9 if v > 1e12 else v, tz=LOCAL_TZ).isoformat()
+    except Exception:
+        return ""
+
+
+def _usernames() -> dict[str, str]:
+    """client_id -> 用户名映射；游客/历史身份显示原标识。"""
+    init_db()
+    with _conn() as conn:
+        rows = _exec(conn, "SELECT id, username FROM users").fetchall()
+    return {"u_" + str(r[0]): str(r[1]) for r in rows}
+
+
+def admin_overview() -> dict:
+    """核心运营指标；先触发惰性状态扫描保证口径与用户侧一致。"""
+    expire_unpaid_bookings()
+    expire_no_shows()
+    with _conn() as conn:
+        def scalar(sql, params=None):
+            return int(_exec(conn, sql, params or {}).fetchone()[0])
+        by_status = {
+            str(r[0]): {"count": int(r[1]), "amount": int(r[2] or 0)}
+            for r in _exec(conn, "SELECT status, COUNT(*), COALESCE(SUM(total_price), 0) "
+                                   "FROM bookings GROUP BY status").fetchall()
+        }
+        revenue = scalar("SELECT COALESCE(SUM(total_price), 0) FROM bookings "
+                         "WHERE status NOT IN ('cancelled', 'pending_payment', 'no_show')")
+        refund_fen = scalar("SELECT COALESCE(SUM(amount), 0) FROM payments WHERE status = 'refunded'")
+        pay_by_status = {
+            str(r[0]): int(r[1]) for r in
+            _exec(conn, "SELECT status, COUNT(*) FROM payments GROUP BY status").fetchall()
+        }
+        out = {
+            "users": scalar("SELECT COUNT(*) FROM users"),
+            "active_users": scalar("SELECT COUNT(*) FROM users WHERE is_active = 1"),
+            "listings": len(_ops_listings(True)),
+            "online_listings": len(_ops_listings(False)),
+            "orders": sum(v["count"] for v in by_status.values()),
+            "orders_by_status": by_status,
+            "pending_payment": by_status.get("pending_payment", {}).get("count", 0),
+            "checked_in": by_status.get("checked_in", {}).get("count", 0),
+            "revenue": revenue,
+            "refund_amount": refund_fen / 100,
+            "net_revenue": revenue - refund_fen / 100,
+            "images": scalar("SELECT COUNT(*) FROM listing_images"),
+            "feedback": scalar("SELECT COUNT(*) FROM feedback"),
+            "chat_sessions": scalar("SELECT COUNT(*) FROM chat_sessions"),
+            "chat_messages": scalar("SELECT COUNT(*) FROM chat_messages"),
+            "payments_by_status": pay_by_status,
+        }
+    out["avg_order_value"] = round(
+        out["revenue"] / max(1, out["orders"] - out["pending_payment"]
+                             - by_status.get("cancelled", {}).get("count", 0)
+                             - by_status.get("no_show", {}).get("count", 0)), 2
+    )
+    return out
+
+
+def admin_trends(days: int = 14) -> list[dict]:
+    """每日新增订单/支付成功/取消/营收（按北京时间自然日分组）。"""
+    expire_unpaid_bookings()
+    today = today_local()
+    start = today - timedelta(days=max(1, min(days, 90)) - 1)
+    out = {_iso(start + timedelta(days=i)): {
+        "date": _iso(start + timedelta(days=i)), "orders": 0, "paid": 0,
+        "cancelled": 0, "revenue": 0,
+    } for i in range((today - start).days + 1)}
+    with _conn() as conn:
+        rows = _exec(conn, "SELECT created_at, status, total_price, cancelled_at "
+                           "FROM bookings").fetchall()
+        for r in rows:
+            m = r._mapping
+            day = _ns_to_day(m["created_at"])
+            if day in out:
+                out[day]["orders"] += 1
+                if str(m["status"]) not in ("cancelled", "pending_payment", "no_show"):
+                    out[day]["revenue"] += int(m["total_price"] or 0)
+            if str(m["status"]) == "cancelled":
+                cday = _ns_to_day(m["cancelled_at"])
+                if cday in out:
+                    out[cday]["cancelled"] += 1
+        pays = _exec(conn, "SELECT paid_at FROM payments WHERE paid_at IS NOT NULL").fetchall()
+        for r in pays:
+            day = _ns_to_day(r[0])
+            if day in out:
+                out[day]["paid"] += 1
+    return list(out.values())
+
+
+def admin_alerts() -> dict:
+    """运营待办：即将超时、今日入住、待退房、售罄日期、异常支付。"""
+    expire_unpaid_bookings()
+    expire_no_shows()
+    now = time.time_ns()
+    soon = now + 60 * 60 * 1_000_000_000
+    today = today_local().isoformat()
+    with _conn() as conn:
+        expiring = _exec(conn, """
+            SELECT id, code, client_id, hold_expires_at FROM bookings
+            WHERE status = 'pending_payment' AND hold_expires_at <= :soon
+            ORDER BY hold_expires_at ASC LIMIT 20
+        """, {"soon": soon}).fetchall()
+        arrivals = _exec(conn, """
+            SELECT id, code, client_id, check_in, check_out FROM bookings
+            WHERE status = 'confirmed' AND check_in = :d ORDER BY id ASC LIMIT 20
+        """, {"d": today}).fetchall()
+        departures = _exec(conn, """
+            SELECT id, code, client_id, check_out FROM bookings
+            WHERE status = 'checked_in' AND check_out <= :d ORDER BY check_out ASC LIMIT 20
+        """, {"d": today}).fetchall()
+        sold_out = _exec(conn, """
+            SELECT listing_id, stay_date, total_rooms, booked_rooms FROM room_inventory
+            WHERE booked_rooms >= total_rooms AND stay_date >= :d
+            ORDER BY stay_date ASC LIMIT 20
+        """, {"d": today}).fetchall()
+        bad_pay = _exec(conn, """
+            SELECT payment_no, booking_id, status, amount FROM payments
+            WHERE status IN ('failed', 'refund_pending') ORDER BY id DESC LIMIT 20
+        """).fetchall()
+    names = _usernames()
+    def named(rows):
+        return [{**dict(r._mapping), "username": names.get(str(r._mapping["client_id"]),
+                                                          str(r._mapping["client_id"]))}
+                for r in rows]
+    return {
+        "expiring": named(expiring),
+        "arrivals": named(arrivals),
+        "departures": named(departures),
+        "sold_out": [dict(r._mapping) for r in sold_out],
+        "abnormal_payments": [dict(r._mapping) for r in bad_pay],
+    }
+
+
+def admin_list_orders(limit: int = 20, offset: int = 0, status: str = "",
+                      listing_id: int | None = None, keyword: str = "",
+                      date_from: str = "", date_to: str = "",
+                      payment_status: str = "") -> tuple[int, list[dict]]:
+    """跨用户订单列表：筛选在服务端完成，附带用户名与房源标题。"""
+    expire_unpaid_bookings()
+    expire_no_shows()
+    names = _usernames()
+    titles = {item.id: item.title for item in _ops_listings(True)}
+    with _conn() as conn:
+        rows = _exec(conn, _PAYMENT_SELECT + " ORDER BY b.created_at DESC, b.id DESC").fetchall()
+    kw = keyword.strip().lower()
+    out = []
+    for r in rows:
+        m = dict(r._mapping)
+        day = _ns_to_day(m["created_at"])
+        if status and str(m["status"]) != status:
+            continue
+        if listing_id is not None and int(m["listing_id"]) != listing_id:
+            continue
+        if payment_status and str(m.get("payment_status") or "") != payment_status:
+            continue
+        if date_from and day < date_from:
+            continue
+        if date_to and day > date_to:
+            continue
+        cid = str(m["client_id"])
+        uname = names.get(cid, cid)
+        if kw and kw not in uname.lower() and kw not in str(m.get("code") or "").lower():
+            continue
+        m["username"] = uname
+        m["listing_title"] = titles.get(int(m["listing_id"]), "房源已下架")
+        m["created_day"] = day
+        m["created_at_iso"] = _ns_to_iso(m["created_at"])
+        out.append(m)
+    return len(out), out[offset:offset + max(1, min(limit, 100))]
+
+
+def admin_order_detail(order_id: int) -> dict | None:
+    """订单详情：状态时间线 + 支付事件 + 占用夜晚，无归属限制。"""
+    expire_unpaid_bookings()
+    expire_no_shows()
+    with _conn() as conn:
+        row = _exec(conn, _PAYMENT_SELECT + " WHERE b.id = :id", {"id": order_id}).fetchone()
+        if row is None:
+            return None
+        data = dict(row._mapping)
+        events = _exec(conn, "SELECT * FROM booking_events WHERE booking_id = :bid ORDER BY id ASC",
+                       {"bid": order_id}).fetchall()
+        nights = _exec(conn, "SELECT stay_date, rooms FROM booking_nights "
+                             "WHERE booking_id = :bid ORDER BY stay_date ASC",
+                       {"bid": order_id}).fetchall()
+        pay = _exec(conn, "SELECT id FROM payments WHERE booking_id = :bid",
+                    {"bid": order_id}).fetchone()
+        pevents = []
+        if pay:
+            pevents = _exec(conn, "SELECT * FROM payment_events WHERE payment_id = :pid ORDER BY id ASC",
+                            {"pid": int(pay[0])}).fetchall()
+    names = _usernames()
+    data["username"] = names.get(str(data["client_id"]), str(data["client_id"]))
+    data["created_at_iso"] = _ns_to_iso(data["created_at"])
+    data["events"] = [dict(e._mapping) for e in events]
+    data["payment_events"] = [dict(e._mapping) for e in pevents]
+    data["nights"] = [dict(n._mapping) for n in nights]
+    return data
+
+
+def admin_order_action(order_id: int, action: str, actor: str = "") -> tuple[bool, dict]:
+    """管理员代办：复用用户侧同一状态机与事务，仅在事件中记录真实操作人。"""
+    with _conn() as conn:
+        row = _exec(conn, "SELECT client_id FROM bookings WHERE id = :id",
+                    {"id": order_id}).fetchone()
+    if row is None:
+        return False, {"code": "NOT_FOUND", "message": "订单不存在", "status": 404}
+    cid = str(row[0])
+    kw = {"acting_as_admin": True, "actor": actor or "admin"}
+    if action == "check_in":
+        return check_in_booking(order_id, cid, **kw)
+    if action == "check_out":
+        return check_out_booking(order_id, cid, **kw)
+    if action == "cancel":
+        return cancel_booking(order_id, cid, reason="管理员代办取消", **kw)
+    if action == "refund":
+        return admin_force_refund(order_id, actor or "admin")
+    return False, {"code": "BAD_ACTION", "message": "不支持的操作", "status": 422}
+
+
+def admin_force_refund(order_id: int, actor: str = "admin") -> tuple[bool, dict]:
+    """异常单强制退款：confirmed 走取消（含释放库存），其余仅把 paid 支付单退款。"""
+    with _conn() as conn:
+        row = _exec(conn, "SELECT status, client_id FROM bookings WHERE id = :id",
+                    {"id": order_id}).fetchone()
+    if row is None:
+        return False, {"code": "NOT_FOUND", "message": "订单不存在", "status": 404}
+    if str(row[0]) == "confirmed":
+        return cancel_booking(order_id, str(row[1]), reason="管理员强制退款",
+                              acting_as_admin=True, actor=actor)
+    ok, data = False, {"code": "NOT_REFUNDABLE", "message": "该订单没有可退的已支付款项", "status": 409}
+    engine = _get_engine()
+    with engine.begin() as conn:
+        pay = conn.execute(text("SELECT * FROM payments WHERE booking_id = :bid"),
+                           {"bid": order_id}).fetchone()
+        if pay is None or str(pay._mapping["status"]) != "paid":
+            return False, data
+        now = time.time_ns()
+        cur = conn.execute(text("""
+            UPDATE payments SET status = 'refunded', refunded_at = :ts, updated_at = :ts
+            WHERE id = :pid AND status = 'paid'
+        """), {"ts": now, "pid": int(pay._mapping["id"])})
+        if cur.rowcount == 1:
+            _insert_payment_event(conn, int(pay._mapping["id"]), "refund",
+                                  "管理员强制退款（%s）" % actor, now)
+            ok = True
+            data = {"status": "refunded", "id": order_id,
+                    "refund_amount": int(pay._mapping["amount"]) / 100}
+    return ok, data
+
+
+def admin_list_payments(limit: int = 20, offset: int = 0, status: str = "",
+                        keyword: str = "") -> tuple[int, list[dict]]:
+    """支付单流水（金额同时给出分与元）。"""
+    with _conn() as conn:
+        rows = _exec(conn, """
+            SELECT p.*, b.code AS booking_code, b.client_id, b.status AS booking_status
+            FROM payments p LEFT JOIN bookings b ON b.id = p.booking_id
+            ORDER BY p.id DESC
+        """).fetchall()
+    kw = keyword.strip().lower()
+    out = []
+    for r in rows:
+        m = dict(r._mapping)
+        if status and str(m["status"]) != status:
+            continue
+        if kw and kw not in str(m["payment_no"]).lower() and kw not in str(m.get("booking_code") or "").lower():
+            continue
+        m["amount_yuan"] = int(m["amount"] or 0) / 100
+        m["created_at_iso"] = _ns_to_iso(m.get("created_at"))
+        out.append(m)
+    return len(out), out[offset:offset + max(1, min(limit, 100))]
+
+
+def admin_finance_summary() -> dict:
+    """财务汇总：营收、退款、净收入、客单价与订单状态分布。"""
+    ov = admin_overview()
+    with _conn() as conn:
+        dist = {str(r[0]): int(r[1]) for r in
+                _exec(conn, "SELECT status, COUNT(*) FROM payments GROUP BY status").fetchall()}
+    valid = ov["orders"] - ov["pending_payment"] - ov["orders_by_status"].get("cancelled", {}).get("count", 0) \
+        - ov["orders_by_status"].get("no_show", {}).get("count", 0)
+    return {
+        "revenue": ov["revenue"], "refund_amount": ov["refund_amount"],
+        "net_revenue": ov["net_revenue"],
+        "valid_orders": valid,
+        "avg_order_value": round(ov["revenue"] / max(1, valid), 2),
+        "orders_by_status": ov["orders_by_status"],
+        "payments_by_status": dist,
+    }
+
+
+def admin_list_feedback(limit: int = 50, offset: int = 0) -> tuple[int, list[dict]]:
+    """全用户反馈只读视图。"""
+    names = _usernames()
+    with _conn() as conn:
+        rows = _exec(conn, "SELECT * FROM feedback ORDER BY updated_at DESC, id DESC").fetchall()
+    out = []
+    for r in rows:
+        m = dict(r._mapping)
+        m["username"] = names.get(str(m["client_id"]), str(m["client_id"]))
+        m["updated_at_iso"] = _ns_to_iso(m["updated_at"])
+        out.append(m)
+    return len(out), out[offset:offset + max(1, min(limit, 100))]
+
+
+def admin_list_chat_sessions(limit: int = 50, offset: int = 0) -> tuple[int, list[dict]]:
+    """客服会话只读视图（含消息数）。"""
+    names = _usernames()
+    with _conn() as conn:
+        rows = _exec(conn, """
+            SELECT s.id, s.client_id, s.created_at,
+                   (SELECT COUNT(*) FROM chat_messages m WHERE m.session_id = s.id) AS message_count
+            FROM chat_sessions s ORDER BY s.created_at DESC
+        """).fetchall()
+    out = []
+    for r in rows:
+        m = dict(r._mapping)
+        m["username"] = names.get(str(m["client_id"]), str(m["client_id"]))
+        m["created_at_iso"] = _ns_to_iso(m["created_at"])
+        out.append(m)
+    return len(out), out[offset:offset + max(1, min(limit, 100))]
+
+
+def admin_chat_messages(session_id: str, limit: int = 100) -> list[dict]:
+    """单个客服会话的消息（只读）。"""
+    with _conn() as conn:
+        rows = _exec(conn, """
+            SELECT id, session_id, role, content, created_at FROM chat_messages
+            WHERE session_id = :sid ORDER BY id ASC LIMIT :lim
+        """, {"sid": session_id, "lim": limit}).fetchall()
+    out = []
+    for r in rows:
+        m = dict(r._mapping)
+        m["created_at_iso"] = _ns_to_iso(m["created_at"])
+        out.append(m)
+    return out

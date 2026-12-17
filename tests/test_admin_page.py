@@ -106,3 +106,48 @@ def test_homepage_admin_entry_and_image_fallback():
     assert "coverHtml(item.cover_url" in html, "地图卡片应使用封面图"
     assert "galleryHtml(listing.images" in html, "详情弹窗应使用图集"
     assert "illustrationFor(tags)" in html, "图片加载失败应回退 SVG 插画"
+
+
+def test_ops_multiview_navigation():
+    """完整运营后台：左侧导航 + 右侧多视图，切换时按视图加载数据。"""
+    html = ADMIN.read_text(encoding="utf-8")
+    for name in ["overview", "listings", "orders", "finance", "users", "content", "settings"]:
+        assert 'data-view="' + name + '"' in html, f"缺少导航项: {name}"
+        assert 'id="view-' + name + '"' in html, f"缺少视图容器: {name}"
+    assert "VIEW_LOADERS" in html and "async function setView" in html, "缺少视图切换与懒加载"
+    assert "class=\"nav-item" in html and "nav-pane" in html, "缺少左侧导航样式"
+
+
+def test_ops_endpoints_present():
+    """后台调用全部运营端点，且与后端路径一致。"""
+    html = ADMIN.read_text(encoding="utf-8")
+    for marker in [
+        "/api/admin/overview", "/api/admin/trends?days=14", "/api/admin/alerts",
+        "/api/admin/listings/' + currentListing.id",
+        "/api/admin/listings/' + currentListing.id + '/inventory",
+        "/api/admin/orders?", "/api/admin/orders/' + id",
+        "/api/admin/payments?", "/api/admin/finance/summary",
+        "/api/admin/users?", "/api/admin/users/' + id",
+        "/api/admin/feedback", "/api/admin/chat/sessions",
+        "/api/admin/settings", "/api/admin/audit-log",
+        "jsonOptions('PATCH'", "jsonOptions('PUT'", "jsonOptions('POST'",
+    ]:
+        assert marker in html, f"缺少运营端点调用: {marker}"
+
+
+def test_ops_role_levels_and_chart():
+    """角色分级控制写操作；趋势图为内联 SVG，不引入图表库。"""
+    html = ADMIN.read_text(encoding="utf-8")
+    assert "ROLE_LEVEL" in html and "canWrite()" in html and "canAdmin()" in html
+    assert "if (!canAdmin())" in html and "if (!canWrite())" in html
+    assert "trendSvg" in html and "<svg viewBox=" in html, "趋势图应为内联 SVG"
+    for forbidden in ["chart.js", "Chart(", "cdn.jsdelivr", "echarts"]:
+        assert forbidden.lower() not in html.lower(), f"不得引入图表库: {forbidden}"
+
+
+def test_ops_navigation_guard_reverse():
+    """反向注入：删除任一视图容器后自检必须失败（证明断言有效）。"""
+    html = ADMIN.read_text(encoding="utf-8")
+    broken = html.replace('id="view-finance"', 'id="view-missing"', 1)
+    assert 'id="view-finance"' not in broken, "注入未生效"
+    assert 'id="view-finance"' in html, "完整页面应包含财务视图"

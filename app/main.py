@@ -16,6 +16,33 @@ from app.agent import AgentRecommendation, run_agent
 from app.chat import ChatResponse, run_chat
 from app.database import (
     MAX_NIGHTS,
+    PAYMENT_STATUSES,
+    SETTING_KEYS,
+    admin_alerts,
+    admin_chat_messages,
+    admin_finance_summary,
+    admin_force_refund,
+    admin_list_chat_sessions,
+    admin_list_feedback,
+    admin_list_orders,
+    admin_list_payments,
+    admin_order_action,
+    admin_order_detail,
+    admin_overview,
+    admin_trends,
+    count_active_admins,
+    get_inventory_admin,
+    get_listing_override,
+    get_settings,
+    list_audit_log,
+    list_users_admin,
+    set_listing_online,
+    set_setting,
+    update_inventory_capacity,
+    update_user_admin,
+    upsert_listing_override,
+    ROLE_LEVEL,
+    ROLES,
     add_listing_image,
     ORDER_STATUSES,
     all_order_listing_ids,
@@ -44,6 +71,8 @@ from app.database import (
     get_order_stats as db_order_stats,
     get_payment,
     get_user_by_name,
+    get_user_role,
+    get_username,
     init_db,
     is_admin_user,
     list_listing_images,
@@ -51,6 +80,7 @@ from app.database import (
     load_all_feedback,
     load_chat_history,
     load_feedback,
+    write_audit_log,
     migrate_guest_feedback,
     record_payment_event,
     reorder_listing_images,
@@ -139,6 +169,7 @@ class TokenResponse(BaseModel):
     user_id: int
     migrated: int = 0
     is_admin: bool = False
+    role: str = "user"
 
 
 def current_identity(request: Request, body_client_id: str = "") -> auth.Identity:
@@ -162,14 +193,55 @@ def resolve_client_id(request: Request, body_client_id: str) -> str:
     return current_identity(request, body_client_id).client_id
 
 
-def require_admin(request: Request) -> auth.Identity:
-    """管理接口依赖：必须持有有效登录凭证，且该用户 is_admin=1。"""
-    identity = current_identity(request, "")
-    if not identity.authenticated or identity.user_id is None:
-        raise HTTPException(status_code=401, detail="请先登录管理员账号")
-    if not is_admin_user(identity.user_id):
-        raise HTTPException(status_code=403, detail="需要管理员权限")
-    return identity
+def require_role(min_role: str):
+    """后台分级依赖工厂：viewer 只读、operator 可处理订单/内容、admin 全部。
+
+    停用用户（is_active=0）在 user_exists 检查中已按不存在处理，返回 401。
+    """
+    def dependency(request: Request) -> auth.Identity:
+        identity = current_identity(request, "")
+        if not identity.authenticated or identity.user_id is None:
+            raise HTTPException(status_code=401, detail="请先登录管理员账号")
+        role, active = get_user_role(identity.user_id)
+        if not active:
+            raise HTTPException(status_code=401, detail="账号已停用")
+        if ROLE_LEVEL.get(role, 0) < ROLE_LEVEL[min_role]:
+            raise HTTPException(status_code=403, detail="需要 %s 及以上权限" % min_role)
+        return identity
+    return dependency
+
+
+def _ops_date(value: str) -> date:
+    """后台日期参数：严格 ISO 日期，避免跨后端差异。"""
+    return date.fromisoformat(str(value)[:10])
+
+
+def _ops_iso(value) -> str:
+    """纳秒时间戳 -> 北京时间 ISO 字符串（后台审计展示用）。"""
+    from app.database import _ns_to_iso
+    return _ns_to_iso(value)
+
+
+require_viewer = require_role("viewer")
+require_operator = require_role("operator")
+require_admin = require_role("admin")
+
+
+def _audit(request: Request, action: str, target_type: str = "", target_id="",
+           before=None, after=None) -> None:
+    """记录后台写操作；审计失败不阻断主流程（主业务已成功）。"""
+    import json
+    try:
+        identity = current_identity(request, "")
+        uid = int(identity.user_id or 0)
+        write_audit_log(
+            uid, get_username(uid), action, target_type, str(target_id),
+            json.dumps(before or {}, ensure_ascii=False),
+            json.dumps(after or {}, ensure_ascii=False),
+            request.client.host if request.client else "",
+        )
+    except Exception:
+        pass
 
 
 @app.get("/api/visitor")
@@ -254,6 +326,9 @@ def get_listing(listing_id: int):
     """房源详情。"""
     listing = get_listing_by_id(listing_id)
     if listing is None:
+        raise HTTPException(status_code=404, detail="房源不存在")
+    _ov = get_listing_override(listing_id)
+    if _ov and not _ov["is_online"]:
         raise HTTPException(status_code=404, detail="房源不存在")
     listing.available_rooms = get_available_rooms(listing_id)
     rows = list_listing_images(listing_id)
@@ -416,36 +491,47 @@ def map_listings(
 # ---------------------------------------------------------------- 管理后台：房源图片
 
 @app.get("/api/admin/listings")
-def admin_listings(admin=Depends(require_admin)):
-    """后台房源列表：附带图片数量与封面缩略图。"""
-    items = load_listings()
+def admin_listings(admin=Depends(require_viewer)):
+    """后台房源列表：含下架房源、图片数、封面、覆盖状态与今日余量。"""
+    from app.database import get_available_rooms as _avail
+    from app.seed import load_all_listings as _all
+    items = _all()
     covers = cover_for_listings([item.id for item in items])
-    counts = {}
+    overrides = {i["listing_id"]: i for i in []}  # 占位，逐条读取避免额外表依赖
+    del overrides
+    out = []
     for item in items:
-        counts[item.id] = count_listing_images(item.id)
-    return {
-        "count": len(items),
-        "items": [{
+        ov = get_listing_override(item.id)
+        out.append({
             "id": item.id,
             "title": item.title,
             "location": item.location,
             "price_per_night": item.price_per_night,
+            "rating": item.rating,
             "tags": item.tags,
-            "image_count": counts[item.id],
+            "description": item.description,
+            "max_guests": item.max_guests,
+            "bedrooms": item.bedrooms,
+            "lat": item.lat,
+            "lng": item.lng,
+            "is_online": bool(ov["is_online"]) if ov else True,
+            "has_override": ov is not None,
+            "image_count": count_listing_images(item.id),
             "cover_url": covers.get(item.id, ""),
-        } for item in items],
-    }
+            "remaining_today": _avail(item.id),
+        })
+    return {"count": len(out), "items": out}
 
 
 @app.get("/api/admin/listings/{listing_id}/images")
-def admin_listing_images(listing_id: int, admin=Depends(require_admin)):
+def admin_listing_images(listing_id: int, admin=Depends(require_viewer)):
     if get_listing_by_id(listing_id) is None:
         raise HTTPException(status_code=404, detail="房源不存在")
     return {"listing_id": listing_id, "items": list_listing_images(listing_id)}
 
 
 @app.post("/api/admin/listings/{listing_id}/images", status_code=201)
-async def admin_upload_images(listing_id: int, request: Request, admin=Depends(require_admin)):
+async def admin_upload_images(listing_id: int, request: Request, admin=Depends(require_operator)):
     """一次上传多张图片：魔数+结构校验 → 服务端命名落盘 → 写库；失败不残留文件。"""
     if get_listing_by_id(listing_id) is None:
         raise HTTPException(status_code=404, detail="房源不存在")
@@ -484,6 +570,10 @@ async def admin_upload_images(listing_id: int, request: Request, admin=Depends(r
             images.remove_file(filename)  # DB 失败时清理已写文件，避免孤儿
             raise HTTPException(status_code=500, detail="图片入库失败")
         created.append(rec)
+    _audit(request, "upload_images", "listing", listing_id,
+           after={"created": [c["filename"] for c in created], "errors": errors})
+    _audit(request, "upload_images", "listing", listing_id,
+           after={"created": [c["filename"] for c in created], "errors": errors})
     return {
         "listing_id": listing_id,
         "created": created,
@@ -497,7 +587,7 @@ class ImagePatchRequest(BaseModel):
 
 
 @app.patch("/api/admin/images/{image_id}")
-def admin_patch_image(image_id: int, payload: ImagePatchRequest, admin=Depends(require_admin)):
+def admin_patch_image(image_id: int, payload: ImagePatchRequest, request: Request, admin=Depends(require_operator)):
     """设为封面（同房源其它图片自动取消封面）。"""
     if payload.is_cover:
         rec = set_cover_image(image_id)
@@ -505,6 +595,7 @@ def admin_patch_image(image_id: int, payload: ImagePatchRequest, admin=Depends(r
         rec = None
     if rec is None:
         raise HTTPException(status_code=404, detail="图片不存在")
+    _audit(request, "set_cover", "image", image_id, after={"is_cover": True})
     return {"status": "ok", "item": rec}
 
 
@@ -513,20 +604,283 @@ class ImageOrderRequest(BaseModel):
 
 
 @app.put("/api/admin/listings/{listing_id}/images/order")
-def admin_reorder_images(listing_id: int, payload: ImageOrderRequest, admin=Depends(require_admin)):
+def admin_reorder_images(listing_id: int, payload: ImageOrderRequest, request: Request, admin=Depends(require_operator)):
     if not reorder_listing_images(listing_id, payload.ids):
         raise HTTPException(status_code=422, detail="排序列表必须包含该房源的全部图片")
+    _audit(request, "reorder_images", "listing", listing_id, after={"ids": payload.ids})
+    _audit(request, "reorder_images", "listing", listing_id, after={"ids": payload.ids})
     return {"status": "ok", "items": list_listing_images(listing_id)}
 
 
 @app.delete("/api/admin/images/{image_id}")
-def admin_delete_image(image_id: int, admin=Depends(require_admin)):
+def admin_delete_image(image_id: int, request: Request, admin=Depends(require_operator)):
     """删除图片记录与磁盘文件；删除封面后自动顺延下一张。"""
     rec = delete_listing_image(image_id)
     if rec is None:
         raise HTTPException(status_code=404, detail="图片不存在")
     images.remove_file(rec["filename"])
+    _audit(request, "delete_image", "image", image_id, after={"filename": rec["filename"]})
     return {"status": "ok", "id": image_id, "deleted_filename": rec["filename"]}
+
+
+# ---------------------------------------------------------------- 运营后台：全局视图
+
+@app.get("/api/admin/overview")
+def ops_overview(admin=Depends(require_viewer)):
+    """核心运营指标（与用户侧同一惰性状态扫描口径）。"""
+    return admin_overview()
+
+
+@app.get("/api/admin/trends")
+def ops_trends(days: int = 14, admin=Depends(require_viewer)):
+    """每日趋势：新增订单 / 支付成功 / 取消 / 营收。"""
+    if not 1 <= days <= 90:
+        raise HTTPException(status_code=422, detail="days 需在 1~90 之间")
+    return {"days": days, "items": admin_trends(days)}
+
+
+@app.get("/api/admin/alerts")
+def ops_alerts(admin=Depends(require_viewer)):
+    """运营待办：超时、今日入住、待退房、售罄、异常支付。"""
+    return admin_alerts()
+
+
+class ListingPatchRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=80)
+    location: str | None = Field(default=None, min_length=1, max_length=80)
+    price_per_night: int | None = Field(default=None, ge=1, le=100000)
+    rating: float | None = Field(default=None, ge=0, le=5)
+    tags: list[str] | None = None
+    description: str | None = Field(default=None, max_length=500)
+    max_guests: int | None = Field(default=None, ge=1, le=30)
+    bedrooms: int | None = Field(default=None, ge=1, le=20)
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+
+
+@app.patch("/api/admin/listings/{listing_id}")
+def ops_patch_listing(listing_id: int, payload: ListingPatchRequest, request: Request,
+                      admin=Depends(require_operator)):
+    """编辑房源基础信息，写入覆盖表；旧订单仍用下单时的价格快照。"""
+    if get_listing_by_id(listing_id) is None:
+        raise HTTPException(status_code=404, detail="房源不存在")
+    before = get_listing_override(listing_id)
+    fields = payload.model_dump(exclude_none=True)
+    if not fields:
+        raise HTTPException(status_code=422, detail="没有要修改的字段")
+    if "tags" in fields and len(fields["tags"]) > 12:
+        raise HTTPException(status_code=422, detail="标签最多 12 个")
+    rec = upsert_listing_override(listing_id, fields, int(admin.user_id or 0))
+    _audit(request, "edit_listing", "listing", listing_id, before=before, after=fields)
+    return {"status": "ok", "listing_id": listing_id, "override": rec}
+
+
+@app.post("/api/admin/listings/{listing_id}/online")
+def ops_listing_online(listing_id: int, request: Request, admin=Depends(require_operator)):
+    if get_listing_by_id(listing_id) is None:
+        raise HTTPException(status_code=404, detail="房源不存在")
+    rec = set_listing_online(listing_id, True, int(admin.user_id or 0))
+    _audit(request, "listing_online", "listing", listing_id, after={"is_online": True})
+    return {"status": "ok", "is_online": rec["is_online"]}
+
+
+@app.post("/api/admin/listings/{listing_id}/offline")
+def ops_listing_offline(listing_id: int, request: Request, admin=Depends(require_operator)):
+    if get_listing_by_id(listing_id) is None:
+        raise HTTPException(status_code=404, detail="房源不存在")
+    rec = set_listing_online(listing_id, False, int(admin.user_id or 0))
+    _audit(request, "listing_offline", "listing", listing_id, after={"is_online": False})
+    return {"status": "ok", "is_online": rec["is_online"]}
+
+
+@app.get("/api/admin/listings/{listing_id}/inventory")
+def ops_inventory(listing_id: int, date_from: str = "", date_to: str = "",
+                  admin=Depends(require_viewer)):
+    """按夜库存日历；缺省展示今天起 14 天。"""
+    if get_listing_by_id(listing_id) is None:
+        raise HTTPException(status_code=404, detail="房源不存在")
+    try:
+        start = _ops_date(date_from) if date_from else today_local()
+        end = _ops_date(date_to) if date_to else start + timedelta(days=14)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=422, detail="日期格式应为 YYYY-MM-DD")
+    if end < start or (end - start).days > 90:
+        raise HTTPException(status_code=422, detail="日期区间需在 0~90 天内")
+    return {"listing_id": listing_id, "date_from": start.isoformat(),
+            "date_to": end.isoformat(), "items": get_inventory_admin(listing_id, start, end)}
+
+
+class InventoryPutRequest(BaseModel):
+    date_from: str
+    date_to: str
+    total_rooms: int = Field(ge=1, le=50)
+
+
+@app.put("/api/admin/listings/{listing_id}/inventory")
+def ops_update_inventory(listing_id: int, payload: InventoryPutRequest, request: Request,
+                         admin=Depends(require_operator)):
+    """批量调整容量；低于已占用的值返回 409，避免破坏超卖保证。"""
+    if get_listing_by_id(listing_id) is None:
+        raise HTTPException(status_code=404, detail="房源不存在")
+    try:
+        start, end = _ops_date(payload.date_from), _ops_date(payload.date_to)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=422, detail="日期格式应为 YYYY-MM-DD")
+    if end < start or (end - start).days > 60:
+        raise HTTPException(status_code=422, detail="一次最多调整 60 天")
+    days = [start + timedelta(days=i) for i in range((end - start).days + 1)]
+    before = get_inventory_admin(listing_id, start, end + timedelta(days=1))
+    ok, msg = update_inventory_capacity(listing_id, days, payload.total_rooms,
+                                        int(admin.user_id or 0))
+    if not ok:
+        raise HTTPException(status_code=409, detail=msg)
+    _audit(request, "update_inventory", "listing", listing_id,
+           before={"total_rooms": [x["total_rooms"] for x in before]},
+           after={"total_rooms": payload.total_rooms, "days": len(days)})
+    return {"status": "ok", "items": get_inventory_admin(listing_id, start, end + timedelta(days=1))}
+
+
+@app.get("/api/admin/orders")
+def ops_orders(limit: int = 20, offset: int = 0, status: str = "", listing_id: int | None = None,
+               keyword: str = "", date_from: str = "", date_to: str = "",
+               payment_status: str = "", admin=Depends(require_viewer)):
+    """跨用户订单列表：状态/房源/用户名/订单号/日期/支付状态筛选 + 分页。"""
+    if status and status not in ORDER_STATUSES:
+        raise HTTPException(status_code=422, detail="无效的订单状态")
+    total, items = admin_list_orders(limit=limit, offset=offset, status=status,
+                                     listing_id=listing_id, keyword=keyword,
+                                     date_from=date_from, date_to=date_to,
+                                     payment_status=payment_status)
+    return {"total": total, "limit": limit, "offset": offset, "items": items}
+
+
+@app.get("/api/admin/orders/{order_id}")
+def ops_order_detail(order_id: int, admin=Depends(require_viewer)):
+    """订单详情：时间线 + 支付事件 + 占用夜晚。"""
+    data = admin_order_detail(order_id)
+    if data is None:
+        raise HTTPException(status_code=404, detail="订单不存在")
+    return data
+
+
+class OrderActionRequest(BaseModel):
+    action: str
+    reason: str = ""
+
+
+@app.post("/api/admin/orders/{order_id}/action")
+def ops_order_action(order_id: int, payload: OrderActionRequest, request: Request,
+                     admin=Depends(require_operator)):
+    """管理员代办：复用用户侧状态机与事务，事件记录真实操作人。"""
+    if payload.action not in ("check_in", "check_out", "cancel", "refund"):
+        raise HTTPException(status_code=422, detail="不支持的操作")
+    actor = get_username(int(admin.user_id or 0)) or "admin"
+    before = admin_order_detail(order_id)
+    ok, result = admin_order_action(order_id, payload.action, actor)
+    if not ok:
+        raise HTTPException(status_code=int(result.get("status", 409)),
+                            detail=result.get("message", "操作失败"))
+    _audit(request, "order_" + payload.action, "order", order_id,
+           before={"status": (before or {}).get("status")}, after={"status": result.get("status")})
+    return {"status": "ok", "action": payload.action, "order_id": order_id, "result": result}
+
+
+@app.get("/api/admin/payments")
+def ops_payments(limit: int = 20, offset: int = 0, status: str = "", keyword: str = "",
+                 admin=Depends(require_viewer)):
+    if status and status not in PAYMENT_STATUSES:
+        raise HTTPException(status_code=422, detail="无效的支付状态")
+    total, items = admin_list_payments(limit=limit, offset=offset, status=status, keyword=keyword)
+    return {"total": total, "limit": limit, "offset": offset, "items": items}
+
+
+@app.get("/api/admin/finance/summary")
+def ops_finance(admin=Depends(require_viewer)):
+    return admin_finance_summary()
+
+
+@app.get("/api/admin/users")
+def ops_users(limit: int = 50, offset: int = 0, keyword: str = "", role: str = "",
+              admin=Depends(require_admin)):
+    if role and role not in ROLES:
+        raise HTTPException(status_code=422, detail="无效的角色")
+    total, items = list_users_admin(limit=limit, offset=offset, keyword=keyword, role=role)
+    return {"total": total, "limit": limit, "offset": offset, "items": items}
+
+
+class UserPatchRequest(BaseModel):
+    role: str | None = None
+    is_active: bool | None = None
+
+
+@app.patch("/api/admin/users/{user_id}")
+def ops_patch_user(user_id: int, payload: UserPatchRequest, request: Request,
+                   admin=Depends(require_admin)):
+    """改角色/启停；禁止停用自己、禁止降级或停用最后一个管理员。"""
+    if payload.role is not None and payload.role not in ROLES:
+        raise HTTPException(status_code=422, detail="无效的角色")
+    me = int(admin.user_id or 0)
+    if user_id == me and (payload.is_active is False or payload.role in ("user", "viewer", "operator")):
+        raise HTTPException(status_code=409, detail="不能停用或降级自己")
+    updated = update_user_admin(user_id, role=payload.role, is_active=payload.is_active)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    if count_active_admins() == 0:
+        update_user_admin(user_id, role=updated["before"]["role"],
+                          is_active=bool(updated["before"]["is_active"]))
+        raise HTTPException(status_code=409, detail="必须保留至少一个启用的管理员")
+    _audit(request, "update_user", "user", user_id,
+           before=updated["before"], after=updated["after"])
+    return {"status": "ok", "user": updated["after"]}
+
+
+@app.get("/api/admin/feedback")
+def ops_feedback(limit: int = 50, offset: int = 0, admin=Depends(require_viewer)):
+    total, items = admin_list_feedback(limit=limit, offset=offset)
+    return {"total": total, "items": items}
+
+
+@app.get("/api/admin/chat/sessions")
+def ops_chat_sessions(limit: int = 50, offset: int = 0, admin=Depends(require_viewer)):
+    total, items = admin_list_chat_sessions(limit=limit, offset=offset)
+    return {"total": total, "items": items}
+
+
+@app.get("/api/admin/chat/sessions/{session_id}/messages")
+def ops_chat_messages(session_id: str, limit: int = 100, admin=Depends(require_viewer)):
+    return {"session_id": session_id, "items": admin_chat_messages(session_id, limit=limit)}
+
+
+@app.get("/api/admin/settings")
+def ops_settings(admin=Depends(require_viewer)):
+    return {"items": get_settings(), "keys": list(SETTING_KEYS)}
+
+
+class SettingPatchRequest(BaseModel):
+    key: str
+    value: str
+
+
+@app.patch("/api/admin/settings")
+def ops_patch_setting(payload: SettingPatchRequest, request: Request,
+                      admin=Depends(require_admin)):
+    """运行时配置：只允许白名单 key，写入后立即覆盖内存常量。"""
+    before = get_settings().get(payload.key)
+    if not set_setting(payload.key, payload.value, int(admin.user_id or 0)):
+        raise HTTPException(status_code=422, detail="配置键不存在或值不合法")
+    _audit(request, "update_setting", "setting", payload.key,
+           before={"value": before}, after={"value": payload.value})
+    return {"status": "ok", "items": get_settings()}
+
+
+@app.get("/api/admin/audit-log")
+def ops_audit_log(limit: int = 50, offset: int = 0, action: str = "",
+                  actor_id: int | None = None, admin=Depends(require_admin)):
+    total, rows = list_audit_log(limit=limit, offset=offset, action=action, actor_id=actor_id)
+    for r in rows:
+        r["created_at_iso"] = _ops_iso(r.get("created_at"))
+    return {"total": total, "limit": limit, "offset": offset, "items": rows}
+
 
 
 @app.get("/api/tags")
@@ -568,7 +922,7 @@ def register(request: Request, payload: RegisterRequest):
         migrated = migrate_guest_feedback(guest_id, uid)
     return TokenResponse(
         access_token=auth.issue_token(uid), user_id=uid, migrated=migrated,
-        is_admin=is_admin_user(uid)
+        is_admin=is_admin_user(uid), role=get_user_role(uid)[0]
     )
 
 
@@ -585,7 +939,7 @@ def login(request: Request, payload: LoginRequest):
         migrated = migrate_guest_feedback(guest_id, uid)
     return TokenResponse(
         access_token=auth.issue_token(uid), user_id=uid, migrated=migrated,
-        is_admin=is_admin_user(uid)
+        is_admin=is_admin_user(uid), role=get_user_role(uid)[0]
     )
 
 
@@ -595,8 +949,9 @@ def me(request: Request):
     identity = current_identity(request, "")
     if not identity.authenticated or identity.user_id is None:
         raise HTTPException(status_code=401, detail="未登录")
+    role, _ = get_user_role(identity.user_id)
     return {"client_id": identity.client_id, "user_id": identity.user_id,
-            "is_admin": is_admin_user(identity.user_id)}
+            "is_admin": role == "admin", "role": role}
 
 
 @app.post("/api/recommend", response_model=list[Recommendation])

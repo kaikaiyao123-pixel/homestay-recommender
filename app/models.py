@@ -19,6 +19,8 @@ class Listing(BaseModel):
     bedrooms: int = Field(ge=1, default=1)
     image_url: str = ""
     available_rooms: int = Field(ge=0, default=0, description="剩余可订房间数")
+    lat: float | None = Field(default=None, ge=-90, le=90, description="纬度（GCJ-02，近似值）")
+    lng: float | None = Field(default=None, ge=-180, le=180, description="经度（GCJ-02，近似值）")
 
 
 class UserPreference(BaseModel):

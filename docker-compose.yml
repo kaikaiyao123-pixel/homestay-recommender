@@ -57,6 +57,8 @@ services:
     environment:
       # 浏览器访问后端使用的地址（相对宿主机/公网），必须是浏览器可达的绝对地址
       API_BASE_URL: ${API_BASE_URL:-http://localhost:${BACKEND_PORT:-8000}}
+      # 腾讯位置服务 Web 端 Key（地图找房使用）；留空则地图入口自动降级为列表视图
+      TMAP_KEY: ${TMAP_KEY:-}
     depends_on:
       - backend
     ports:

@@ -135,6 +135,25 @@ button.submit.ai:hover { background: #6d28d9; }
 .chat-input-row button { padding: 8px 14px; font-size: 13px; border: none; border-radius: 8px; background: var(--primary); color: #fff; cursor: pointer; }
 .chat-input-row button:disabled { opacity: .6; cursor: not-allowed; }
 .chat-mode { font-size: 10px; opacity: .8; font-weight: 400; margin-left: 6px; }
+
+.results-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+.results-head h2 { margin: 0; font-size: 18px; }
+.view-switch { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.view-btn { padding: 6px 14px; font-size: 13px; border: none; background: #fff; color: var(--muted); cursor: pointer; }
+.view-btn.active { background: var(--primary); color: #fff; }
+.map-notice { margin-bottom: 14px; padding: 10px 14px; border-radius: 8px; background: #fef9c3; color: #854d0e; font-size: 13px; }
+#results[hidden], .map-wrap[hidden], .map-notice[hidden], .map-card[hidden] { display: none; }
+.map-box { position: relative; }
+#map { width: 100%; height: 480px; border-radius: 10px; overflow: hidden; background: #eef2f7; }
+.map-card { position: absolute; left: 14px; bottom: 14px; width: 280px; max-width: calc(100% - 28px); background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; box-shadow: 0 6px 20px rgba(0,0,0,.15); z-index: 2; }
+.map-card h4 { margin: 0 0 4px; font-size: 14px; padding-right: 22px; }
+.map-card-close { position: absolute; top: 8px; right: 10px; background: none; border: none; font-size: 18px; color: var(--muted); cursor: pointer; }
+.map-card-meta { font-size: 12px; color: var(--muted); margin: 2px 0; }
+.map-card-total { font-size: 13px; color: var(--primary); font-weight: 500; margin: 4px 0 8px; }
+.map-card-actions { display: flex; gap: 8px; }
+.map-card-actions button { flex: 1; padding: 7px 0; font-size: 12px; border: 1px solid var(--border); border-radius: 6px; background: #fff; cursor: pointer; color: var(--text); }
+.map-card-actions button.primary { background: #059669; border-color: #059669; color: #fff; }
+.map-card-actions button:disabled { background: #9ca3af; border-color: #9ca3af; cursor: default; }
 </style>
 </head>
 <body>
@@ -182,7 +201,13 @@ button.submit.ai:hover { background: #6d28d9; }
     </form>
   </section>
   <section class="panel" id="results-section" hidden>
-    <h2>为你推荐 <span id="result-count"></span></h2>
+    <div class="results-head">
+      <h2>为你推荐 <span id="result-count"></span></h2>
+      <div class="view-switch" id="view-switch" role="tablist" aria-label="视图切换">
+        <button type="button" class="view-btn active" data-view="list">列表</button>
+        <button type="button" class="view-btn" data-view="map">地图</button>
+      </div>
+    </div>
     <div class="date-bar" id="date-bar">
       <div class="date-field">
         <label for="check-in">入住日期</label>
@@ -194,7 +219,14 @@ button.submit.ai:hover { background: #6d28d9; }
       </div>
       <span class="date-hint" id="date-hint"></span>
     </div>
+    <div class="map-notice" id="map-notice" hidden></div>
     <div class="agent-panel" id="agent-panel" hidden></div>
+    <div class="map-wrap" id="map-view" hidden>
+      <div class="map-box">
+        <div id="map"></div>
+        <div class="map-card" id="map-card" hidden></div>
+      </div>
+    </div>
     <div class="grid" id="results"></div>
   </section>
   <section class="panel" id="orders-section" hidden>
@@ -298,6 +330,18 @@ function goPay(paymentNo) {
   window.location.href = 'pay.html?payment_no=' + encodeURIComponent(paymentNo);
 }
 let userFeedback = {};
+// 地图找房（腾讯地图 GL JS，GCJ-02 坐标）。Key 由 config.js 运行时注入，仓库不内置可用 Key。
+const TMAP_SDK_BASE = 'https://map.qq.com/api/gljs?v=1.exp';
+const TMAP_KEY = (typeof window.__TMAP_KEY__ === 'string' ? window.__TMAP_KEY__ : '').trim();
+let currentResults = [];
+let currentView = 'list';
+let tmapPromise = null;
+let tmapMap = null;
+let tmapMarkers = null;
+let mapItems = [];
+let mapSelectedId = null;
+let mapFitKey = '';
+let mapLayerSig = '';
 
 function pad2(n) { return n < 10 ? '0' + n : '' + n; }
 function isoDate(d) {
@@ -450,7 +494,62 @@ function applyFeedbackState(card, listingId) {
   });
 }
 
+async function submitBooking(listing, btn) {
+  const stay = getStayDates();
+  if (nightsBetween(stay.checkIn, stay.checkOut) < 1) {
+    alert('请选择有效的入住/离店日期（离店日须晚于入住日）');
+    return;
+  }
+  const key = btn.dataset.idemKey || newIdempotencyKey();
+  btn.dataset.idemKey = key;
+  const originalText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = '预订中...';
+  try {
+    const resp = await fetch('/api/bookings', {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, authHeaders()),
+      body: JSON.stringify({
+        listing_id: listing.id,
+        check_in: stay.checkIn,
+        check_out: stay.checkOut,
+        rooms: 1,
+        guests: Number(document.getElementById('guests').value) || 2,
+        idempotency_key: key,
+        client_id: getClientId()
+      })
+    });
+    if (!resp.ok) {
+      const err = await resp.json().catch(function () { return {}; });
+      const detail = err.detail || {};
+      let msg = '预订失败';
+      if (typeof detail === 'string') msg = detail;
+      else if (Array.isArray(detail)) msg = detail.map(function (d) { return d.msg; }).join('；');
+      else if (detail.message) msg = detail.message + (detail.date ? '（' + detail.date + '）' : '');
+      alert(msg + '，请稍后重试或选择其他日期');
+      delete btn.dataset.idemKey;
+      btn.disabled = false;
+      btn.textContent = originalText;
+      await refreshAvailability();
+      if (currentView === 'map') refreshMapData();
+    } else {
+      const data = await resp.json();
+      delete btn.dataset.idemKey;
+      await refreshAvailability();
+      // 下单只锁库存，需在收银台完成支付后订单才确认
+      window.location.href = data.pay_url || ('pay.html?payment_no=' + encodeURIComponent(data.payment_no || ''));
+    }
+  } catch (e) {
+    alert('预订失败：' + e.message);
+    delete btn.dataset.idemKey;
+    btn.disabled = false;
+    btn.textContent = originalText;
+    await refreshAvailability();
+  }
+}
+
 function renderResults(items) {
+  currentResults = items;
   const box = document.getElementById('results');
   box.innerHTML = '';
   items.forEach(function (item) {
@@ -502,55 +601,13 @@ function renderResults(items) {
       });
     });
     const bookBtn = card.querySelector('.book-btn');
-    bookBtn.addEventListener('click', async function () {
-      const stay = getStayDates();
-      if (nightsBetween(stay.checkIn, stay.checkOut) < 1) {
-        alert('请选择有效的入住/离店日期（离店日须晚于入住日）');
-        return;
-      }
-      const key = bookBtn.dataset.idemKey || newIdempotencyKey();
-      bookBtn.dataset.idemKey = key;
-      bookBtn.disabled = true;
-      bookBtn.textContent = '预订中...';
-      try {
-        const resp = await fetch('/api/bookings', {
-          method: 'POST',
-          headers: Object.assign({ 'Content-Type': 'application/json' }, authHeaders()),
-          body: JSON.stringify({
-            listing_id: listing.id,
-            check_in: stay.checkIn,
-            check_out: stay.checkOut,
-            rooms: 1,
-            guests: Number(document.getElementById('guests').value) || 2,
-            idempotency_key: key,
-            client_id: getClientId()
-          })
-        });
-        if (!resp.ok) {
-          const err = await resp.json().catch(function () { return {}; });
-          const detail = err.detail || {};
-          let msg = '预订失败';
-          if (typeof detail === 'string') msg = detail;
-          else if (Array.isArray(detail)) msg = detail.map(function (d) { return d.msg; }).join('；');
-          else if (detail.message) msg = detail.message + (detail.date ? '（' + detail.date + '）' : '');
-          alert(msg + '，请稍后重试或选择其他日期');
-          delete bookBtn.dataset.idemKey;
-          await refreshAvailability();
-        } else {
-          const data = await resp.json();
-          delete bookBtn.dataset.idemKey;
-          await refreshAvailability();
-          // 下单只锁库存，需在收银台完成支付后订单才确认
-          window.location.href = data.pay_url || ('pay.html?payment_no=' + encodeURIComponent(data.payment_no || ''));
-        }
-      } catch (e) {
-        alert('预订失败：' + e.message);
-        await refreshAvailability();
-      }
+    bookBtn.addEventListener('click', function () {
+      submitBooking(listing, bookBtn);
     });
     box.appendChild(card);
   });
   refreshAvailability();
+  if (currentView === 'map') refreshMapData();
 }
 
 async function refreshAvailability() {
@@ -590,6 +647,227 @@ async function refreshAvailability() {
       }
     } catch (e) { /* 后端不可达时保留初始展示 */ }
   }));
+}
+
+// ---------------- 地图找房（腾讯地图 GL JS） ----------------
+// 价格气泡图标：内联 data:image/svg+xml，不引用任何外部图片或官方 demo 资源。
+function mapBubbleIcon(price, selected) {
+  const fill = selected ? '#2563eb' : '#059669';
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="72" height="34" viewBox="0 0 72 34">' +
+    '<path d="M29 23 L36 33 L43 23 Z" fill="' + fill + '"/>' +
+    '<rect x="2" y="2" width="68" height="25" rx="7" fill="' + fill + '" stroke="#ffffff" stroke-width="2"/>' +
+    '<text x="36" y="15" text-anchor="middle" dominant-baseline="central" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#ffffff">¥' + price + '</text>' +
+    '</svg>';
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+
+function showMapNotice(text) {
+  const el = document.getElementById('map-notice');
+  if (!text) { el.hidden = true; el.textContent = ''; return; }
+  el.hidden = false;
+  el.textContent = text;
+}
+
+function loadTMapSdk() {
+  if (tmapPromise) return tmapPromise;
+  tmapPromise = new Promise(function (resolve, reject) {
+    if (!TMAP_KEY) { reject(new Error('NO_KEY')); return; }
+    if (window.TMap && window.TMap.Map) { resolve(window.TMap); return; }
+    const script = document.createElement('script');
+    script.src = TMAP_SDK_BASE + '&key=' + encodeURIComponent(TMAP_KEY);
+    script.async = true;
+    script.onload = function () {
+      if (window.TMap && window.TMap.Map) resolve(window.TMap);
+      else reject(new Error('SDK_INVALID'));
+    };
+    script.onerror = function () { reject(new Error('SDK_LOAD_FAILED')); };
+    document.head.appendChild(script);
+  });
+  return tmapPromise;
+}
+
+async function ensureMap() {
+  if (tmapMap) return tmapMap;
+  const TMap = await loadTMapSdk();
+  tmapMap = new TMap.Map('map', {
+    zoom: 5,
+    center: new TMap.LatLng(34.5, 108.5)
+  });
+  return tmapMap;
+}
+
+function mapErrorText(err) {
+  if (err && err.message === 'NO_KEY') {
+    return '地图暂不可用：未配置腾讯地图 Key（请在 .env 设置 TMAP_KEY 后重启前端容器），已切换为列表视图。';
+  }
+  return '地图加载失败（网络不可达或 Key 无效），已切换为列表视图。';
+}
+
+function setView(view, options) {
+  const opts = options || {};
+  if (view === 'map' && !TMAP_KEY && !opts.force) {
+    showMapNotice(mapErrorText(new Error('NO_KEY')));
+    view = 'list';
+  }
+  currentView = view;
+  document.querySelectorAll('#view-switch .view-btn').forEach(function (btn) {
+    btn.classList.toggle('active', btn.dataset.view === view);
+  });
+  document.getElementById('results').hidden = view !== 'list';
+  document.getElementById('map-view').hidden = view !== 'map';
+  if (view === 'list') {
+    refreshAvailability();
+  } else if (!opts.silent) {
+    refreshMapData();
+  }
+}
+
+async function refreshMapData() {
+  const stay = getStayDates();
+  if (nightsBetween(stay.checkIn, stay.checkOut) < 1) {
+    showMapNotice('请选择有效日期：离店日须晚于入住日');
+    return;
+  }
+  let map;
+  try {
+    map = await ensureMap();
+  } catch (err) {
+    showMapNotice(mapErrorText(err));
+    setView('list', { silent: true });
+    return;
+  }
+  showMapNotice('');
+  const ids = new Set(currentResults.map(function (r) { return r.listing.id; }));
+  try {
+    const resp = await fetch('/api/map/listings?check_in=' + encodeURIComponent(stay.checkIn) +
+      '&check_out=' + encodeURIComponent(stay.checkOut));
+    if (!resp.ok) throw new Error('MAP_API_FAILED');
+    const data = await resp.json();
+    mapItems = (data.items || []).filter(function (item) { return ids.has(item.id); });
+  } catch (err) {
+    showMapNotice('房源位置加载失败，请稍后重试。');
+    return;
+  }
+  if (!mapItems.length) {
+    showMapNotice('当前推荐结果暂无可定位的房源。');
+    mapSelectedId = null;
+    hideMapCard();
+    if (tmapMarkers) tmapMarkers.setGeometries([]);
+    return;
+  }
+  renderMapMarkers(map);
+}
+
+function ensureMarkerLayer(TMap, map) {
+  const sig = mapItems.map(function (it) { return it.id; }).join(',');
+  if (tmapMarkers && mapLayerSig === sig) return tmapMarkers;
+  if (tmapMarkers) {
+    if (typeof tmapMarkers.setMap === 'function') tmapMarkers.setMap(null);
+    if (typeof tmapMarkers.destroy === 'function') tmapMarkers.destroy();
+    tmapMarkers = null;
+  }
+  const styles = {};
+  mapItems.forEach(function (item) {
+    styles['nor-' + item.id] = new TMap.MarkerStyle({
+      width: 72, height: 34, anchor: { x: 36, y: 34 },
+      src: mapBubbleIcon(item.price_per_night, false)
+    });
+    styles['sel-' + item.id] = new TMap.MarkerStyle({
+      width: 72, height: 34, anchor: { x: 36, y: 34 },
+      src: mapBubbleIcon(item.price_per_night, true)
+    });
+  });
+  tmapMarkers = new TMap.MultiMarker({ map: map, styles: styles, geometries: [] });
+  tmapMarkers.on('click', function (evt) {
+    const id = Number(evt.geometry && evt.geometry.id);
+    if (id) selectMapListing(id);
+  });
+  mapLayerSig = sig;
+  return tmapMarkers;
+}
+
+function renderMapMarkers(map) {
+  const TMap = window.TMap;
+  const layer = ensureMarkerLayer(TMap, map);
+  const geometries = mapItems.map(function (item) {
+    const selected = item.id === mapSelectedId;
+    return {
+      id: String(item.id),
+      styleId: (selected ? 'sel-' : 'nor-') + item.id,
+      position: new TMap.LatLng(item.lat, item.lng),
+      properties: { listingId: item.id }
+    };
+  });
+  layer.setGeometries(geometries);
+  if (!mapItems.some(function (it) { return it.id === mapSelectedId; })) {
+    mapSelectedId = null;
+    hideMapCard();
+  } else {
+    renderMapCard();
+  }
+  fitMapToItems(map);
+}
+
+function fitMapToItems(map) {
+  if (!mapItems.length) return;
+  const sig = mapItems.map(function (it) { return it.id; }).join(',');
+  if (sig === mapFitKey) return;
+  mapFitKey = sig;
+  const TMap = window.TMap;
+  if (mapItems.length === 1) {
+    const only = mapItems[0];
+    map.setCenter(new TMap.LatLng(only.lat, only.lng));
+    map.setZoom(14);
+    return;
+  }
+  const bounds = new TMap.LatLngBounds();
+  mapItems.forEach(function (item) {
+    const pos = new TMap.LatLng(item.lat, item.lng);
+    if (bounds.isEmpty() || !bounds.contains(pos)) bounds.extend(pos);
+  });
+  map.fitBounds(bounds, { padding: 60 });
+}
+
+function selectMapListing(id) {
+  mapSelectedId = id;
+  if (tmapMap) renderMapMarkers(tmapMap);
+}
+
+function hideMapCard() {
+  const card = document.getElementById('map-card');
+  card.hidden = true;
+  card.innerHTML = '';
+}
+
+function renderMapCard() {
+  const item = mapItems.find(function (it) { return it.id === mapSelectedId; });
+  const card = document.getElementById('map-card');
+  if (!item) { hideMapCard(); return; }
+  const stay = getStayDates();
+  const nights = Math.max(0, nightsBetween(stay.checkIn, stay.checkOut));
+  const total = item.price_per_night * nights;
+  const soldOut = item.available_rooms < 1;
+  card.hidden = false;
+  card.innerHTML =
+    '<button type="button" class="map-card-close" aria-label="关闭">&times;</button>' +
+    '<h4>' + escapeHtml(item.title) + '</h4>' +
+    '<p class="map-card-meta">' + escapeHtml(item.location) + ' · 评分 ' + item.rating + '</p>' +
+    '<p class="map-card-meta">¥' + item.price_per_night + '/晚 · 所选日期剩余 ' + item.available_rooms + ' 间 · 共 ' + nights + ' 晚</p>' +
+    '<p class="map-card-total">' + (soldOut ? '所选日期已订完' : '预订 ' + nights + ' 晚（¥' + total + '）') + '</p>' +
+    '<div class="map-card-actions">' +
+      '<button type="button" data-map-detail="' + item.id + '">查看详情</button>' +
+      '<button type="button" class="primary" data-map-book="' + item.id + '"' + (soldOut ? ' disabled' : '') + '>' +
+        (soldOut ? '已订完' : '预订') + '</button>' +
+    '</div>';
+  card.querySelector('.map-card-close').addEventListener('click', function () {
+    mapSelectedId = null;
+    if (tmapMap) renderMapMarkers(tmapMap);
+    else hideMapCard();
+  });
+  const detailBtn = card.querySelector('[data-map-detail]');
+  if (detailBtn) detailBtn.addEventListener('click', function () { showDetail(item.id); });
+  const bookBtn = card.querySelector('[data-map-book]');
+  if (bookBtn) bookBtn.addEventListener('click', function () { submitBooking(item, bookBtn); });
 }
 
 // ---------------- 我的订单 ----------------
@@ -955,11 +1233,18 @@ function onStayChange() {
   if (ci && (!co || co <= ci)) {
     document.getElementById('check-out').value = addDaysStr(ci, 1);
   }
-  if (!document.getElementById('results-section').hidden) refreshAvailability();
+  if (!document.getElementById('results-section').hidden) {
+    refreshAvailability();
+    if (currentView === 'map') refreshMapData();
+  }
 }
 initStayDates();
 document.getElementById('check-in').addEventListener('change', onStayChange);
 document.getElementById('check-out').addEventListener('change', onStayChange);
+document.getElementById('view-switch').addEventListener('click', function (e) {
+  const btn = e.target.closest('button[data-view]');
+  if (btn) setView(btn.dataset.view);
+});
 
 async function bootstrap() {
   // 强制登录：未登录直接跳转登录页，登录成功后回跳本页

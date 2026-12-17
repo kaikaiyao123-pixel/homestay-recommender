@@ -19,11 +19,35 @@ def test_paired_tags():
         assert opened == closed, f"<{tag}> 标签不配对: open={opened} close={closed}"
 
 
+def _external_resource_violations(html: str) -> list[str]:
+    urls = re.findall(r"https?://[^\s\"'<>]+", html)
+    allowed = (
+        "https://map.qq.com/api/gljs",       # 腾讯地图 GL JS 官方 SDK
+        "http://www.w3.org/2000/svg",         # SVG XML 命名空间，不产生网络请求
+    )
+    return [u for u in urls if not u.startswith(allowed)]
+
+
 def test_no_external_resources():
-    """自包含要求：不得引用外部 CDN/HTTP 资源。"""
+    """自包含要求：除腾讯地图官方 SDK（唯一合规地图源）外不得引用外部资源。"""
     html = INDEX.read_text(encoding="utf-8")
-    urls = re.findall(r"(?:src|href)\s*=\s*[\"'](https?://[^\"']+)[\"']", html)
-    assert not urls, f"发现外部资源引用: {urls}"
+    bad = _external_resource_violations(html)
+    assert not bad, f"发现未授权的外部资源引用: {bad}"
+    assert "https://map.qq.com/api/gljs" in html, "缺少腾讯地图官方 SDK 地址"
+
+
+def test_external_resource_guard_reverse():
+    """反向注入：加入未授权地图源或外部 CDN 必须被自检捕获（防止空自检）。"""
+    html = INDEX.read_text(encoding="utf-8")
+    google = html.replace(
+        "</head>", '<script src="https://maps.googleapis.com/maps/api/js"></script></head>', 1
+    )
+    assert _external_resource_violations(google), "Google Maps 注入应被捕获"
+    cdn = html.replace(
+        "</head>", '<script src="https://cdn.jsdelivr.net/npm/leaflet"></script></head>', 1
+    )
+    assert _external_resource_violations(cdn), "外部 CDN 注入应被捕获"
+    assert _external_resource_violations(html) == [], "正常页面不应有违规外部资源"
 
 
 def test_favicon_is_inline():
@@ -228,3 +252,50 @@ def test_payment_ui_present():
         assert marker in html, f"缺少在线支付 UI 元素: {marker}"
     # 下单成功后必须跳转收银台，不再直接提示「预订成功」
     assert "预订成功！是否查看我的订单？" not in html, "下单后应进入收银台完成支付"
+
+
+def test_map_view_and_compliance():
+    """地图找房：腾讯 GL JS、固定高度容器、内联 SVG 价格气泡、无硬编码 Key、无未授权地图源。"""
+    html = INDEX.read_text(encoding="utf-8")
+    # 合规：只能使用白名单地图源（腾讯地图），不得出现其他地图服务
+    lowered = html.lower()
+    for forbidden in [
+        "googleapis.com/maps", "maps.google", "openstreetmap", "leaflet",
+        "mapbox", "amap.com", "tianditu", "mapStyleId".lower(),
+    ]:
+        assert forbidden not in lowered, f"不得引入未授权地图源/自定义样式: {forbidden}"
+    # 关键 UI 与逻辑
+    for marker in [
+        "view-switch", 'data-view="map"', 'data-view="list"',
+        "map-view", 'id="map"', "map-card", "map-notice",
+        "TMAP_SDK_BASE", "window.__TMAP_KEY__", "TMap.Map",
+        "TMap.MultiMarker", "TMap.MarkerStyle", "LatLngBounds", "fitBounds",
+        "/api/map/listings", "mapBubbleIcon", "data:image/svg+xml",
+        "refreshMapData", "setView", "ensureMap", "loadTMapSdk",
+        "地图暂不可用", "已切换为列表视图",
+    ]:
+        assert marker in html, f"缺少地图找房元素: {marker}"
+    # 容器必须有固定高度，否则在 flex 布局下地图不渲染
+    assert re.search(r"#map\s*\{[^}]*height:\s*\d+px", html), "地图容器必须设置固定高度"
+    # 不得同时使用 _TMapSecurityConfig 与 setConfig（会导致空白地图）
+    assert "TMap.setConfig" not in html and "_TMapSecurityConfig" not in html, \
+        "自有 Key 模式不应混用代理配置"
+    # Key 必须来自运行时注入的 config.js，代码中不得出现可用 Key 字面量
+    assert "typeof window.__TMAP_KEY__" in html, "地图 Key 必须来自运行时注入"
+    assert not re.search(r"key=[A-Z0-9]{5}-[A-Z0-9]{5}", html), "不得硬编码腾讯地图 Key"
+    config = (INDEX.parent / "config.js").read_text(encoding="utf-8")
+    assert "window.__TMAP_KEY__ = ''" in config, "默认 config.js 的 TMAP_KEY 应为空串"
+
+
+def test_map_key_injection_files():
+    """部署侧注入：entrypoint / compose / .env.example 均支持 TMAP_KEY，默认留空。"""
+    root = INDEX.parent.parent
+    entry = (root / "frontend" / "docker-entrypoint.sh").read_text(encoding="utf-8")
+    assert "__TMAP_KEY__" in entry and "TMAP_KEY" in entry, "entrypoint 必须注入 TMAP_KEY"
+    compose = (root / "docker-compose.yml").read_text(encoding="utf-8")
+    assert "TMAP_KEY" in compose, "docker-compose.yml 必须传递 TMAP_KEY"
+    env_example = (root / ".env.example").read_text(encoding="utf-8")
+    assert "TMAP_KEY=" in env_example, ".env.example 必须提供 TMAP_KEY 配置项"
+    # 仓库内不得提交真实 Key（.env.example 中应为空）
+    line = [l for l in env_example.splitlines() if l.startswith("TMAP_KEY=")][0]
+    assert line.strip() == "TMAP_KEY=", "示例环境变量中的 TMAP_KEY 必须为空"

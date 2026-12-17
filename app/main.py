@@ -271,6 +271,84 @@ def get_listing_availability(
     }
 
 
+@app.get("/api/map/listings")
+def map_listings(
+    destination: str = "",
+    tags: str = "",
+    price_min: int | None = Query(default=None, ge=0),
+    price_max: int | None = Query(default=None, ge=0),
+    bounds: str = "",
+    check_in: date | None = None,
+    check_out: date | None = None,
+):
+    """地图找房：返回带 GCJ-02 坐标的房源标记，支持视野/目的地/标签/价格/日期余量过滤。
+
+    bounds 格式为 ``min_lat,max_lat,min_lng,max_lng``；tags 为逗号分隔且需全部命中；
+    未传日期时按「今天→明天」计算余量，与下单默认口径一致。
+    """
+    if price_min is not None and price_max is not None and price_min > price_max:
+        raise HTTPException(status_code=422, detail="最低价不能高于最高价")
+    box = None
+    if bounds:
+        parts = bounds.split(",")
+        if len(parts) != 4:
+            raise HTTPException(status_code=422, detail="bounds 格式应为 min_lat,max_lat,min_lng,max_lng")
+        try:
+            min_lat, max_lat, min_lng, max_lng = (float(p) for p in parts)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="bounds 含非法数字")
+        if not (-90 <= min_lat <= max_lat <= 90 and -180 <= min_lng <= max_lng <= 180):
+            raise HTTPException(status_code=422, detail="bounds 超出合法经纬度范围")
+        box = (min_lat, max_lat, min_lng, max_lng)
+    if (check_in is None) != (check_out is None):
+        raise HTTPException(status_code=422, detail="check_in 与 check_out 需同时提供")
+    today = today_local()
+    if check_in is None:
+        check_in, check_out = today, today + timedelta(days=1)
+    nights = (check_out - check_in).days
+    if nights < 1:
+        raise HTTPException(status_code=422, detail="离店日期必须晚于入住日期")
+    if nights > MAX_NIGHTS:
+        raise HTTPException(status_code=422, detail=f"单次最多预订 {MAX_NIGHTS} 晚")
+    want_tags = [t.strip() for t in tags.split(",") if t.strip()]
+    items = []
+    for listing in load_listings():
+        if listing.lat is None or listing.lng is None:
+            continue
+        if destination and listing.location.split("·")[0] != destination:
+            continue
+        if want_tags and not all(t in listing.tags for t in want_tags):
+            continue
+        if price_min is not None and listing.price_per_night < price_min:
+            continue
+        if price_max is not None and listing.price_per_night > price_max:
+            continue
+        if box is not None:
+            min_lat, max_lat, min_lng, max_lng = box
+            if not (min_lat <= listing.lat <= max_lat and min_lng <= listing.lng <= max_lng):
+                continue
+        days = get_calendar(listing.id, check_in, check_out)
+        remaining = min((d["remaining"] for d in days), default=0)
+        items.append({
+            "id": listing.id,
+            "title": listing.title,
+            "location": listing.location,
+            "lat": listing.lat,
+            "lng": listing.lng,
+            "price_per_night": listing.price_per_night,
+            "rating": listing.rating,
+            "tags": listing.tags,
+            "available_rooms": remaining,
+        })
+    return {
+        "count": len(items[:200]),
+        "check_in": check_in.isoformat(),
+        "check_out": check_out.isoformat(),
+        "nights": nights,
+        "items": items[:200],
+    }
+
+
 @app.get("/api/tags")
 def get_tags():
     return {"tags": TAGS}

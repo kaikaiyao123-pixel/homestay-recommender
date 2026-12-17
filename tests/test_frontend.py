@@ -172,7 +172,7 @@ def test_orders_center_ui_present():
     for marker in [
         "orders-open", "orders-section", "order-list", "orders-pager",
         "orders-prev", "orders-next", "/api/orders?limit=", "/api/orders/stats",
-        "我的订单", "预订成功！是否查看我的订单？",
+        "我的订单",
     ]:
         assert marker in html, f"缺少订单中心元素: {marker}"
     # 订单读写两端身份必须一致：订单请求须携带 client_id，否则无凭证时
@@ -207,6 +207,7 @@ def test_multiday_booking_and_order_actions_ui():
         "idempotency_key", "stay-total", "nightsBetween",
         "ORDER_STATUS_LABELS", "can_check_in", "can_check_out", "can_cancel",
         "data-order-action", "showOrderDetail", "runOrderAction",
+        "can_pay", "goPay", "hold_expires_at", "PAYMENT_STATUS_LABELS",
     ]:
         assert marker in html, f"缺少多日预订/订单操作元素: {marker}"
     # 订单列表与统计请求必须携带登录凭证，否则强制登录后查不到本人订单
@@ -214,3 +215,16 @@ def test_multiday_booking_and_order_actions_ui():
     assert "headers: authHeaders()" in orders_call, "订单列表请求缺少认证头"
     stats_call = html[html.index("/api/orders/stats?client_id="):html.index("/api/orders/stats?client_id=") + 160]
     assert "headers: authHeaders()" in stats_call, "订单统计请求缺少认证头"
+
+
+def test_payment_ui_present():
+    """在线支付 UI：下单跳收银台、订单中心待支付入口与退款提示。"""
+    html = INDEX.read_text(encoding="utf-8")
+    for marker in [
+        "pay.html?payment_no=", "data.pay_url", "去支付",
+        'data-order-action="pay"', "取消订单（退款）", "order-hold",
+        "请在 ", "open_orders", "PAY_EVENT_LABELS",
+    ]:
+        assert marker in html, f"缺少在线支付 UI 元素: {marker}"
+    # 下单成功后必须跳转收银台，不再直接提示「预订成功」
+    assert "预订成功！是否查看我的订单？" not in html, "下单后应进入收银台完成支付"

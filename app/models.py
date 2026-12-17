@@ -69,6 +69,12 @@ class OrderItem(BaseModel):
     unit_price: int = Field(ge=0, default=0, description="下单时单价快照（元/晚）")
     total_price: int = Field(ge=0, default=0, description="订单总价（元）")
     status: str = Field(default="confirmed", description="订单状态")
+    payment_no: str = Field(default="", description="关联支付单号")
+    payment_status: str = Field(default="", description="支付状态：pending/paid/failed/closed/refunded")
+    payment_amount: int = Field(default=0, ge=0, description="支付金额（分）")
+    paid_at: datetime | None = Field(default=None, description="支付成功时间")
+    hold_expires_at: datetime | None = Field(default=None, description="待支付订单库存保留截止时间")
+    can_pay: bool = Field(default=False, description="当前是否可支付")
     can_check_in: bool = Field(default=False, description="当前是否可办理入住")
     can_check_out: bool = Field(default=False, description="当前是否可办理退房")
     can_cancel: bool = Field(default=False, description="当前是否可取消")
@@ -84,11 +90,20 @@ class OrderEvent(BaseModel):
     created_at: datetime = Field(description="事件时间")
 
 
+class PaymentEvent(BaseModel):
+    """支付事件（审计 / 收银台时间线）。"""
+
+    type: str = Field(default="")
+    payload: str = Field(default="")
+    created_at: datetime = Field(description="事件时间")
+
+
 class OrderDetailResponse(BaseModel):
-    """订单详情 + 状态时间线。"""
+    """订单详情 + 状态时间线 + 支付事件时间线。"""
 
     order: OrderItem
     events: list[OrderEvent] = Field(default_factory=list)
+    payment_events: list[PaymentEvent] = Field(default_factory=list)
 
 
 class OrderListResponse(BaseModel):

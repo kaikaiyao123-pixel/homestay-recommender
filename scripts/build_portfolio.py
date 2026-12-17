@@ -57,9 +57,10 @@ def test_distribution() -> list[tuple[str, int]]:
         "认证与隔离": ["test_auth.py", "test_auth_api.py", "test_user_isolation.py"],
         "Agent 与 LLM": ["test_agent.py", "test_agent_api.py", "test_llm.py"],
         "模型层": ["test_item_cf.py", "test_ranking.py"],
-        "库存预订": ["test_booking.py"],
+        "库存预订": ["test_booking.py", "test_multiday_booking.py", "test_orders.py"],
+        "在线支付": ["test_payments.py", "test_pay_page.py"],
         "智能客服": ["test_chat.py"],
-        "前端自检": ["test_frontend.py"],
+        "前端自检": ["test_frontend.py", "test_login_page.py"],
         "数据模型": ["test_models.py"],
         "CI 与交付": ["test_ci.py", "test_portfolio.py"],
     }
@@ -275,8 +276,9 @@ __SECTIONS__
 <li><strong>可插拔模型层</strong>：Ranker 协议 + ItemCF 协同过滤，模型分与规则分融合；不注入模型时行为与纯规则版完全一致。</li>
 <li><strong>大模型 Agent Loop</strong>：思考 → 工具调用 → 观察 → 再决策，真实调用 OpenAI-compatible 大模型；逐轮轨迹可审计，无密钥自动降级为确定性循环，异常安全回退规则推荐。</li>
 <li><strong>多日预订与并发安全的库存预订</strong>：按夜库存表 + 单事务条件 UPDATE，按日期升序扣减、任一晚不足整单回滚；支持幂等键防重复提交，离店日不占当晚，相邻日期互不冲突；多线程测试验证绝不超卖。</li>
-<li><strong>订单状态机与入住退房</strong>：待入住 → 已入住 → 已退房，入住前可取消、逾期自动关闭；用户本人自助办理入住/退房，提前退房释放未住夜库存；每次流转写入事件时间线。</li>
-<li><strong>订单中心</strong>：「我的订单」按身份隔离展示状态、入住/离店日期、晚数、总价与时间线，支持分页与累计消费统计；订单接口只从 JWT 解析身份（后端兼容游客凭证），客户端无法查他人订单。</li>
+<li><strong>订单状态机与入住退房</strong>：待支付 → 待入住 → 已入住 → 已退房，待支付可随时取消、已支付入住前取消全额退款、逾期自动关闭；用户本人自助办理入住/退房，提前退房释放未住夜库存；每次流转写入事件时间线。</li>
+<li><strong>在线支付（Mock 收银台）</strong>：下单锁库存进入待支付，15 分钟未支付自动关闭并释放房间；独立收银台展示金额、倒计时与模拟二维码；支付确认与网关回调均为条件更新幂等，回调验签 + 金额校验；支付网关抽象为可插拔 Provider，真实网关按环境变量切换。</li>
+<li><strong>订单中心</strong>：「我的订单」按身份隔离展示状态、支付状态、入住/离店日期、晚数、总价与时间线，待支付可去支付/取消，已支付可入住/退房/取消退款；订单接口只从 JWT 解析身份（后端兼容游客凭证），客户端无法查他人订单。</li>
 <li><strong>大模型智能客服</strong>：悬浮图标发起自然语言对话，客服通过只读工具查询实时房源与余量后给方案；会话按用户隔离、防 Prompt 注入、无密钥离线降级。</li>
 <li><strong>健壮性设计</strong>：预算区间校验、目的地硬约束、冷启动降级、得分裁剪至百分制。</li>
 <li><strong>前后端分离架构</strong>：Nginx 前端 + FastAPI 后端 + PostgreSQL，Docker Compose 一键编排；<code>config.js</code> 动态注入 API 基址，CORS 可配置。</li>
@@ -290,7 +292,7 @@ __SECTIONS__
     bodies["architecture"] = """
 <p>系统前后端分离，由 Docker Compose 一键拉起三个容器：</p>
 """ + arch_svg + """
-<p>后端采用 FastAPI 纯 API 模式（<code>SERVE_FRONTEND=0</code>），通过 CORS 允许前端域名跨域调用；前端由独立 Nginx 容器托管，<code>config.js</code> 在容器启动时按环境变量注入后端 API 基址。数据层用 SQLAlchemy Core 抽象：本地与测试用 SQLite 文件，生产用 PostgreSQL 16（命名卷持久化），同一套 SQL 通过 <code>DATABASE_URL</code> 切换。数据库层覆盖用户、反馈、按夜库存、多日预订、订单状态流转与客服会话。</p>
+<p>后端采用 FastAPI 纯 API 模式（<code>SERVE_FRONTEND=0</code>），通过 CORS 允许前端域名跨域调用；前端由独立 Nginx 容器托管，<code>config.js</code> 在容器启动时按环境变量注入后端 API 基址。数据层用 SQLAlchemy Core 抽象：本地与测试用 SQLite 文件，生产用 PostgreSQL 16（命名卷持久化），同一套 SQL 通过 <code>DATABASE_URL</code> 切换。数据库层覆盖用户、反馈、按夜库存、多日预订、订单状态流转、支付单与支付事件审计以及客服会话。</p>
 <p>认证层为 JWT + pbkdf2_hmac 加盐哈希；排序层通过 Ranker 协议注入 ItemCF；Agent 层用标准库调用 OpenAI-compatible chat/completions，无密钥或异常时自动降级，保证离线可运行。</p>
 """
 
@@ -307,13 +309,15 @@ __SECTIONS__
 <p>反馈调整：收藏 +10、跳过 -5、不喜欢 -30。每个用户对每个房源仅保留最新一条反馈。目的地为硬约束——指定后只考虑该城市房源；若该城市无房源，则降级为按评分排序的热门推荐并提示用户。</p>
 <p>模型层与 Agent 层：Ranker 协议把 ItemCF 协同过滤分（0–1）按 25% 权重融入规则总分。Agent Loop 提供三个工具——检索房源、读取历史反馈、ItemCF 重排，由真实大模型（或离线降级策略）决定调用顺序与最终排序，房源 id 经存在性校验，模型编造的 id 不会进入结果。</p>
 <p>多日预订与库存：按夜库存表 <code>room_inventory(listing_id, stay_date)</code> 记录每晚容量与占用，订单用 <code>booking_nights</code> 记录占用的夜晚。下单在单事务内按日期升序执行条件 UPDATE（SQLite 加 <code>BEGIN IMMEDIATE</code> 写锁，PostgreSQL 靠行级锁），任一晚不足整单回滚并返回 409（含冲突日期）；离店日不占当晚。取消回补全部占用夜，提前退房释放今天及之后的未住夜。订单状态机为待入住 → 已入住 → 已退房，另支持入住前取消与逾期未入住自动关闭，全部流转记录在事件时间线。</p>
+<p>在线支付：下单创建待支付订单并锁定库存，15 分钟内支付成功才确认，超时自动关闭释放；支付确认与回调使用条件更新保证幂等，回调验签并校验金额；待支付可随时取消，已支付入住日前取消全额退款；Mock 收银台与真实网关共用同一套业务状态机。</p>
+<p>在线支付：下单创建待支付订单并锁定库存，15 分钟内支付成功才确认，超时自动关闭释放；支付确认与回调使用条件更新保证幂等，回调验签并校验金额；待支付可随时取消，已支付入住日前取消全额退款；Mock 收银台与真实网关共用同一套业务状态机。</p>
 <p>智能客服：复用大模型客户端与工具循环，客服可查房源、余量、反馈并给方案，但只读不代订；会话存 SQLite 按用户隔离，用户输入作为数据防注入，无密钥时关键词降级离线可用。</p>
 """
 
     bodies["quality"] = """
 <p>__N_TESTS__ 项自动化测试的分布如下（数据来自实际 pytest 收集结果）：</p>
 """ + bars_svg + """
-<p>覆盖数据模型校验、推荐算法边界、API 契约、JWT 认证与用户隔离、反馈幂等、模型层、大模型客户端（mock HTTP 验证真实请求结构）、Agent Loop 轮数上限与降级路径、库存并发抢房（多线程 + HTTP 双层验证不超卖）、智能客服（工具调用、会话隔离、Prompt 注入防护、离线降级）、前端自检与 CI 配置自检。反滥用断言会自动比对 README 声明的测试数与 commit 数，一旦不同步即失败。</p>
+<p>覆盖数据模型校验、推荐算法边界、API 契约、JWT 认证与用户隔离、反馈幂等、模型层、大模型客户端（mock HTTP 验证真实请求结构）、Agent Loop 轮数上限与降级路径、库存并发抢房（多线程 + HTTP 双层验证不超卖）、在线支付（下单锁库存、Mock 收银台成功/失败/重试、幂等、回调验签与金额校验、超时释放、退款、支付与取消并发竞态）、智能客服（工具调用、会话隔离、Prompt 注入防护、离线降级）、前端自检与 CI 配置自检。反滥用断言会自动比对 README 声明的测试数与 commit 数，一旦不同步即失败。</p>
 """
 
     bodies["evidence"] = """
@@ -433,7 +437,7 @@ def check(doc: str) -> list[str]:
 
     required = [
         "民宿房源智能推荐系统", "独立 commit", "自动化测试",
-        "目的地匹配", "反馈幂等", "冷启动降级", "JWT", "Agent Loop", "并发安全的库存预订", "超卖", "大模型智能客服", "Prompt 注入",
+        "目的地匹配", "反馈幂等", "冷启动降级", "JWT", "Agent Loop", "并发安全的库存预订", "超卖", "Mock 收银台", "大模型智能客服", "Prompt 注入",
         "data:image/png;base64,", "pytest tests/ -q",
         REPO_URL,  # 仓库入口不可缺失，否则作品集无法引导到源码
         PAGES_URL,  # 在线展示入口不可缺失
@@ -464,6 +468,8 @@ def reverse_test() -> int:
         ("删除在线入口", lambda d: d.replace(PAGES_URL, "REMOVED")),
         ("删除 Agent Loop 内容", lambda d: d.replace("Agent Loop", "已移除该项")),
         ("删除库存预订内容", lambda d: d.replace("并发安全的库存预订", "已移除该项")),
+        ("删除在线支付内容", lambda d: d.replace("Mock 收银台", "已移除该项")),
+        ("删除在线支付内容", lambda d: d.replace("Mock 收银台", "已移除该项")),
         ("删除智能客服内容", lambda d: d.replace("大模型智能客服", "已移除该项")),
         ("制造悬空锚点", lambda d: d.replace('href="#algorithm"', 'href="#nonexistent"', 1)),
     ]

@@ -60,7 +60,9 @@ button.submit:disabled { opacity: .6; cursor: not-allowed; }
 .date-hint { font-size: 12px; color: #b45309; align-self: center; }
 .stay-total { font-size: 12px; color: var(--primary); margin: 0 0 6px; }
 .status-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; margin-left: 6px; }
+.st-pending_payment { background: #fef9c3; color: #a16207; }
 .st-confirmed { background: #fef3c7; color: #92400e; }
+.order-hold { font-size: 11px; color: #b45309; margin: 2px 0; }
 .st-checked_in { background: #dbeafe; color: #1d4ed8; }
 .st-checked_out { background: #d1fae5; color: #047857; }
 .st-cancelled { background: #e5e7eb; color: #4b5563; }
@@ -280,9 +282,21 @@ window.fetch = async function (input, init) {
 const selectedTags = new Set();
 const ACTION_LABELS = { favorite: '收藏', skip: '跳过', dislike: '不喜欢' };
 const ORDER_STATUS_LABELS = {
-  confirmed: '待入住', checked_in: '已入住', checked_out: '已退房',
+  pending_payment: '待支付', confirmed: '待入住', checked_in: '已入住', checked_out: '已退房',
   cancelled: '已取消', no_show: '未入住'
 };
+const PAYMENT_STATUS_LABELS = {
+  pending: '待支付', paid: '已支付', failed: '支付失败',
+  closed: '已关闭', refund_pending: '退款中', refunded: '已退款'
+};
+const PAY_EVENT_LABELS = {
+  create: '创建支付单', pay: '支付成功', fail: '支付失败',
+  close: '关闭支付单', timeout: '超时关闭', refund: '退款', notify_reject: '回调被拒绝'
+};
+function goPay(paymentNo) {
+  if (!paymentNo) { alert('缺少支付单号，请到「我的订单」中重新发起支付'); return; }
+  window.location.href = 'pay.html?payment_no=' + encodeURIComponent(paymentNo);
+}
 let userFeedback = {};
 
 function pad2(n) { return n < 10 ? '0' + n : '' + n; }
@@ -526,10 +540,8 @@ function renderResults(items) {
           const data = await resp.json();
           delete bookBtn.dataset.idemKey;
           await refreshAvailability();
-          if (window.confirm('预订成功！是否查看我的订单？\n' + data.code + ' · ' + data.check_in + ' 至 ' + data.check_out +
-            '（' + data.nights + ' 晚）共 ¥' + data.total_price)) {
-            showOrders();
-          }
+          // 下单只锁库存，需在收银台完成支付后订单才确认
+          window.location.href = data.pay_url || ('pay.html?payment_no=' + encodeURIComponent(data.payment_no || ''));
         }
       } catch (e) {
         alert('预订失败：' + e.message);
@@ -614,10 +626,14 @@ async function loadOrders() {
     listBox.innerHTML = data.items.map(function (order) {
       const statusLabel = ORDER_STATUS_LABELS[order.status] || order.status;
       const actions = [];
+      if (order.can_pay) actions.push('<button class="primary" data-order-action="pay" data-payment-no="' + escapeHtml(order.payment_no || '') + '">去支付</button>');
       if (order.can_check_in) actions.push('<button class="primary" data-order-action="check-in" data-order-id="' + order.id + '">办理入住</button>');
       if (order.can_check_out) actions.push('<button class="primary" data-order-action="check-out" data-order-id="' + order.id + '">办理退房</button>');
-      if (order.can_cancel) actions.push('<button class="danger" data-order-action="cancel" data-order-id="' + order.id + '">取消订单</button>');
+      if (order.can_cancel) actions.push('<button class="danger" data-order-action="cancel" data-order-id="' + order.id + '">' + (order.status === 'pending_payment' ? '取消订单' : '取消订单（退款）') + '</button>');
       actions.push('<button data-order-detail="' + order.id + '">详情</button>');
+      const holdHtml = order.status === 'pending_payment' && order.hold_expires_at
+        ? '<p class="order-hold">请在 ' + formatBookedAt(order.hold_expires_at) + ' 前完成支付，超时自动释放房间</p>'
+        : '';
       return '<div class="order-card">' +
         '<div class="card-img" data-detail-id="' + order.listing_id + '">' + illustrationFor(order.tags) + '</div>' +
         '<div class="order-meta">' +
@@ -627,6 +643,7 @@ async function loadOrders() {
           '<p class="order-dates">' + escapeHtml(order.check_in) + ' → ' + escapeHtml(order.check_out) +
             ' · ' + order.nights + ' 晚 · ' + order.rooms + ' 间</p>' +
           '<p class="order-total">共 ¥' + order.total_price + '（¥' + order.unit_price + '/晚）</p>' +
+          holdHtml +
           '<p class="booked">预订于 ' + formatBookedAt(order.booked_at) + '</p>' +
           '<p class="order-id">' + escapeHtml(order.code || ('#' + order.id)) + '</p>' +
           '<div class="order-actions">' + actions.join('') + '</div>' +
@@ -642,6 +659,10 @@ async function loadOrders() {
     });
     listBox.querySelectorAll('[data-order-action]').forEach(function (el) {
       el.addEventListener('click', function () {
+        if (el.dataset.orderAction === 'pay') {
+          goPay(el.dataset.paymentNo);
+          return;
+        }
         runOrderAction(Number(el.dataset.orderId), el.dataset.orderAction, el);
       });
     });
@@ -668,6 +689,8 @@ async function runOrderAction(orderId, action, btn) {
       const detail = data.detail || {};
       const msg = (typeof detail === 'string' ? detail : detail.message) || '操作失败';
       alert(msg);
+    } else if (action === 'cancel' && data.message) {
+      alert(data.message);
     }
     await showOrders();
   } catch (e) {
@@ -682,13 +705,32 @@ async function showOrderDetail(orderId) {
   const data = await resp.json();
   const order = data.order;
   const statusLabel = ORDER_STATUS_LABELS[order.status] || order.status;
-  const timeline = (data.events || []).map(function (ev) {
-    return '<div class="timeline-item"><b>' + escapeHtml(ev.to_status) + '</b>' +
-      escapeHtml(ev.note || '') + ' · ' + formatBookedAt(ev.created_at) + '</div>';
-  }).join('');
+  const payStatusLabel = PAYMENT_STATUS_LABELS[order.payment_status] || order.payment_status || '无支付记录';
+  const timelineItems = [];
+  (data.events || []).forEach(function (ev) {
+    timelineItems.push({
+      ts: ev.created_at,
+      html: '<div class="timeline-item"><b>' + escapeHtml(ORDER_STATUS_LABELS[ev.to_status] || ev.to_status) + '</b>' +
+        escapeHtml(ev.note || '') + ' · ' + formatBookedAt(ev.created_at) + '</div>'
+    });
+  });
+  (data.payment_events || []).forEach(function (ev) {
+    timelineItems.push({
+      ts: ev.created_at,
+      html: '<div class="timeline-item"><b>支付 · ' + escapeHtml(PAY_EVENT_LABELS[ev.type] || ev.type) + '</b>' +
+        escapeHtml(ev.payload || '') + ' · ' + formatBookedAt(ev.created_at) + '</div>'
+    });
+  });
+  timelineItems.sort(function (a, b) { return new Date(a.ts) - new Date(b.ts); });
+  const timeline = timelineItems.map(function (item) { return item.html; }).join('');
+  const payLine = order.payment_no
+    ? '<p>支付单 ' + escapeHtml(order.payment_no) + ' · ' + escapeHtml(payStatusLabel) +
+      (order.paid_at ? ' · 支付于 ' + formatBookedAt(order.paid_at) : '') + '</p>'
+    : '';
   document.getElementById('modal-body').innerHTML =
     '<h2>' + escapeHtml(order.title) + ' <span class="status-badge st-' + escapeHtml(order.status) + '">' + escapeHtml(statusLabel) + '</span></h2>' +
     '<p>' + escapeHtml(order.code) + '</p>' +
+    payLine +
     '<p>' + escapeHtml(order.check_in) + ' → ' + escapeHtml(order.check_out) + ' · ' + order.nights + ' 晚 · ' + order.rooms + ' 间 · ' + order.guests + ' 人</p>' +
     '<p>单价 ¥' + order.unit_price + ' · 总价 <b>¥' + order.total_price + '</b></p>' +
     '<div class="timeline">' + (timeline || '<div class="timeline-item">暂无记录</div>') + '</div>';
@@ -919,18 +961,6 @@ initStayDates();
 document.getElementById('check-in').addEventListener('change', onStayChange);
 document.getElementById('check-out').addEventListener('change', onStayChange);
 
-function onStayChange() {
-  const ci = document.getElementById('check-in').value;
-  const co = document.getElementById('check-out').value;
-  if (ci && (!co || co <= ci)) {
-    document.getElementById('check-out').value = addDaysStr(ci, 1);
-  }
-  if (!document.getElementById('results-section').hidden) refreshAvailability();
-}
-initStayDates();
-document.getElementById('check-in').addEventListener('change', onStayChange);
-document.getElementById('check-out').addEventListener('change', onStayChange);
-
 async function bootstrap() {
   // 强制登录：未登录直接跳转登录页，登录成功后回跳本页
   if (!getToken()) { goLogin(); return; }
@@ -941,6 +971,8 @@ async function bootstrap() {
   } catch (e) { /* 后端不可达时仍尝试加载，由页面给出可读提示 */ }
   loadOptions();
   restoreChatHistory();
+  // 收银台支付成功后回跳 index.html?open_orders=1 时自动展开订单中心
+  if (new URLSearchParams(window.location.search).get('open_orders') === '1') showOrders();
 }
 bootstrap();
 </script>

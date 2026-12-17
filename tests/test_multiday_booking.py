@@ -42,6 +42,21 @@ def book(client, token, listing_id, check_in, check_out, **extra):
     return client.post("/api/bookings", json=payload, headers=header(token))
 
 
+def pay(client, token, payment_no, result="success"):
+    return client.post(
+        f"/api/payments/{payment_no}/pay", json={"result": result}, headers=header(token)
+    )
+
+
+def book_paid(client, token, listing_id, check_in, check_out, **extra):
+    """下单并完成 Mock 支付，使订单进入 confirmed 待入住状态。"""
+    resp = book(client, token, listing_id, check_in, check_out, **extra)
+    if resp.status_code == 201:
+        r = pay(client, token, resp.json()["payment_no"])
+        assert r.status_code == 200, r.text
+    return resp
+
+
 def remaining(client, listing_id, start, end):
     data = client.get(
         f"/api/listings/{listing_id}/calendar", params={"from": start, "to": end}
@@ -60,7 +75,10 @@ def test_multiday_pricing_and_per_night_inventory(client):
     assert data["nights"] == 3 and data["rooms"] == 2
     assert data["total_price"] == listing["price_per_night"] * 3 * 2
     assert data["unit_price"] == listing["price_per_night"]
-    assert data["status"] == "confirmed"
+    assert data["status"] == "pending_payment"
+    assert data["payment_no"].startswith("PAY")
+    assert data["payment_amount"] == data["total_price"] * 100
+    assert data["hold_expires_at"]
     assert data["code"].startswith("BK")
 
     cal = remaining(client, 1, days(2), days(6))
@@ -170,7 +188,7 @@ def test_booking_validation(client):
 
 def test_cancel_releases_inventory_and_blocks_repeat(client):
     token = register(client, "cancel")
-    created = book(client, token, 7, days(2), days(4)).json()
+    created = book_paid(client, token, 7, days(2), days(4)).json()
     assert remaining(client, 7, days(2), days(4)) == {days(2): INITIAL_ROOMS - 1, days(3): INITIAL_ROOMS - 1}
 
     r = client.post(f"/api/orders/{created['id']}/cancel", json={"reason": "行程变更"}, headers=header(token))
@@ -186,12 +204,14 @@ def test_cancel_releases_inventory_and_blocks_repeat(client):
     # 已取消订单可查详情与时间线
     detail = client.get(f"/api/orders/{created['id']}", headers=header(token)).json()
     assert detail["order"]["status"] == "cancelled"
-    assert [e["to_status"] for e in detail["events"]] == ["confirmed", "cancelled"]
+    assert detail["order"]["payment_status"] == "refunded"
+    assert [e["to_status"] for e in detail["events"]] == ["pending_payment", "confirmed", "cancelled"]
+    assert "refund" in [e["type"] for e in detail["payment_events"]]
 
 
 def test_same_day_cancel_rejected(client):
     token = register(client, "sameday")
-    created = book(client, token, 8, days(0), days(2)).json()
+    created = book_paid(client, token, 8, days(0), days(2)).json()
     resp = client.post(f"/api/orders/{created['id']}/cancel", headers=header(token))
     assert resp.status_code == 409
     assert resp.json()["detail"]["code"] == "CANCEL_DEADLINE"
@@ -201,7 +221,7 @@ def test_same_day_cancel_rejected(client):
 
 def test_check_in_and_check_out_flow(client):
     token = register(client, "stay")
-    created = book(client, token, 9, days(0), days(2)).json()
+    created = book_paid(client, token, 9, days(0), days(2)).json()
     oid = created["id"]
 
     assert client.post(f"/api/orders/{oid}/check-out", headers=header(token)).status_code == 409
@@ -218,12 +238,14 @@ def test_check_in_and_check_out_flow(client):
     assert client.post(f"/api/orders/{oid}/check-out", headers=header(token)).status_code == 409
 
     detail = client.get(f"/api/orders/{oid}", headers=header(token)).json()
-    assert [e["to_status"] for e in detail["events"]] == ["confirmed", "checked_in", "checked_out"]
+    assert [e["to_status"] for e in detail["events"]] == [
+        "pending_payment", "confirmed", "checked_in", "checked_out"
+    ]
 
 
 def test_check_in_before_date_rejected(client):
     token = register(client, "early")
-    created = book(client, token, 10, days(2), days(4)).json()
+    created = book_paid(client, token, 10, days(2), days(4)).json()
     resp = client.post(f"/api/orders/{created['id']}/check-in", headers=header(token))
     assert resp.status_code == 409
     assert resp.json()["detail"]["code"] == "NOT_YET"
@@ -231,7 +253,7 @@ def test_check_in_before_date_rejected(client):
 
 def test_early_checkout_releases_remaining_nights(client):
     token = register(client, "earlyout")
-    created = book(client, token, 11, days(0), days(4)).json()
+    created = book_paid(client, token, 11, days(0), days(4)).json()
     oid = created["id"]
     assert client.post(f"/api/orders/{oid}/check-in", headers=header(token)).status_code == 200
     # 入住当天提前退房：今天及之后的 4 晚全部释放
@@ -243,7 +265,7 @@ def test_early_checkout_releases_remaining_nights(client):
 
 def test_no_show_expires_and_releases_inventory(client, monkeypatch):
     token = register(client, "noshow")
-    created = book(client, token, 12, days(0), days(1)).json()
+    created = book_paid(client, token, 12, days(0), days(1)).json()
     assert remaining(client, 12, days(0), days(1)) == {days(0): INITIAL_ROOMS - 1}
 
     # 把“今天”拨到离店日之后，订单应被自动置为 no_show 并回补库存
@@ -261,7 +283,7 @@ def test_no_show_expires_and_releases_inventory(client, monkeypatch):
 def test_other_user_cannot_view_or_operate_order(client):
     owner = register(client, "owner")
     attacker = register(client, "attacker")
-    created = book(client, owner, 13, days(2), days(4)).json()
+    created = book_paid(client, owner, 13, days(2), days(4)).json()
     oid = created["id"]
 
     assert client.get(f"/api/orders/{oid}", headers=header(attacker)).status_code == 404
@@ -303,7 +325,7 @@ def test_calendar_and_availability_endpoints(client):
 
 def test_order_list_exposes_dates_price_status_and_actions(client):
     token = register(client, "fields")
-    created = book(client, token, 15, days(0), days(2)).json()
+    created = book_paid(client, token, 15, days(0), days(2)).json()
     item = client.get("/api/orders", headers=header(token)).json()["items"][0]
     assert item["id"] == created["id"]
     assert item["check_in"] == days(0) and item["check_out"] == days(2)
@@ -318,8 +340,8 @@ def test_order_list_exposes_dates_price_status_and_actions(client):
 
 def test_stats_use_total_price_of_non_cancelled_orders(client):
     token = register(client, "sum")
-    a = book(client, token, 16, days(1), days(3)).json()  # 2 晚
-    b = book(client, token, 17, days(1), days(2)).json()  # 1 晚
+    a = book_paid(client, token, 16, days(1), days(3)).json()  # 2 晚
+    b = book_paid(client, token, 17, days(1), days(2)).json()  # 1 晚
     stats = client.get("/api/orders/stats", headers=header(token)).json()
     assert stats["total_orders"] == 2
     assert stats["total_spent"] == a["total_price"] + b["total_price"]

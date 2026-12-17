@@ -25,7 +25,14 @@ LOCAL_TZ = ZoneInfo("Asia/Shanghai")
 MAX_NIGHTS = 30
 # 取消政策：默认入住日前可取消，入住当天及之后不可取消（可用环境变量放开）
 CANCEL_SAME_DAY = os.getenv("ALLOW_SAME_DAY_CANCEL", "0") == "1"
-ORDER_STATUSES = ("confirmed", "checked_in", "checked_out", "cancelled", "no_show")
+ORDER_STATUSES = (
+    "pending_payment", "confirmed", "checked_in", "checked_out", "cancelled", "no_show",
+)
+PAYMENT_STATUSES = ("pending", "paid", "failed", "closed", "refund_pending", "refunded")
+# 支付配置：默认自建 Mock 收银台；库存保留时长（分钟）；币种；金额按「分」存储
+PAYMENT_PROVIDER = os.getenv("PAYMENT_PROVIDER", "mock").strip().lower() or "mock"
+PAYMENT_TIMEOUT_MINUTES = int(os.getenv("PAYMENT_TIMEOUT_MINUTES", "15") or 15)
+PAYMENT_CURRENCY = os.getenv("PAYMENT_CURRENCY", "CNY") or "CNY"
 
 # DB_PATH 保留：测试 monkeypatch 它来隔离 SQLite 数据库；SQLite 模式下生效。
 DB_PATH = Path(
@@ -173,7 +180,7 @@ def _backfill_legacy_bookings(conn) -> None:
             UPDATE bookings SET
                 check_in = :ci, check_out = :co, nights = 1, rooms = 1, guests = 1,
                 unit_price = :p, total_price = :p, status = 'checked_out',
-                code = :code, updated_at = :ts
+                paid_at = :ts, code = :code, updated_at = :ts
             WHERE id = :id
         """, {
             "ci": day.isoformat(),
@@ -256,6 +263,9 @@ def init_db() -> None:
                 checked_out_at BIGINT,
                 cancelled_at BIGINT,
                 cancel_reason TEXT NOT NULL DEFAULT '',
+                paid_at BIGINT,
+                payment_no TEXT,
+                hold_expires_at BIGINT,
                 updated_at BIGINT NOT NULL DEFAULT 0
             )
         """.format(integer_primary_key=integer_primary_key))
@@ -275,6 +285,9 @@ def init_db() -> None:
             "checked_out_at": "BIGINT",
             "cancelled_at": "BIGINT",
             "cancel_reason": "TEXT NOT NULL DEFAULT ''",
+            "paid_at": "BIGINT",
+            "payment_no": "TEXT",
+            "hold_expires_at": "BIGINT",
             "updated_at": "BIGINT NOT NULL DEFAULT 0",
         })
         # 按夜库存：每个房源每一天一行，total_rooms 为总房间数，booked_rooms 为已占用
@@ -313,6 +326,41 @@ def init_db() -> None:
         _exec(conn, "CREATE INDEX IF NOT EXISTS idx_booking_nights_listing ON booking_nights(listing_id, stay_date)")
         _exec(conn, "CREATE INDEX IF NOT EXISTS idx_booking_events_booking ON booking_events(booking_id, id)")
         _exec(conn, "CREATE INDEX IF NOT EXISTS idx_bookings_status ON bookings(status, check_out)")
+        _exec(conn, "CREATE INDEX IF NOT EXISTS idx_bookings_hold ON bookings(status, hold_expires_at)")
+        # 支付单：一单一支付（重试复用同一支付单，失败后仍可再次支付）
+        _exec(conn, """
+            CREATE TABLE IF NOT EXISTS payments (
+                id {integer_primary_key},
+                payment_no TEXT,
+                booking_id INTEGER NOT NULL,
+                client_id TEXT NOT NULL,
+                amount INTEGER NOT NULL DEFAULT 0,
+                currency TEXT NOT NULL DEFAULT 'CNY',
+                provider TEXT NOT NULL DEFAULT 'mock',
+                provider_trade_no TEXT,
+                status TEXT NOT NULL DEFAULT 'pending',
+                method TEXT NOT NULL DEFAULT '',
+                idempotency_key TEXT,
+                paid_at BIGINT,
+                closed_at BIGINT,
+                refunded_at BIGINT,
+                created_at BIGINT NOT NULL DEFAULT 0,
+                updated_at BIGINT NOT NULL DEFAULT 0
+            )
+        """.format(integer_primary_key=integer_primary_key))
+        # 支付审计事件：创建/支付成功/失败/关闭/超时/退款/回调拒绝
+        _exec(conn, """
+            CREATE TABLE IF NOT EXISTS payment_events (
+                id {integer_primary_key},
+                payment_id INTEGER NOT NULL,
+                type TEXT NOT NULL,
+                payload TEXT NOT NULL DEFAULT '',
+                created_at BIGINT NOT NULL DEFAULT 0
+            )
+        """.format(integer_primary_key=integer_primary_key))
+        _exec(conn, "CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_no ON payments(payment_no)")
+        _exec(conn, "CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_booking ON payments(booking_id)")
+        _exec(conn, "CREATE INDEX IF NOT EXISTS idx_payment_events_payment ON payment_events(payment_id, id)")
         _exec(conn, """
             CREATE TABLE IF NOT EXISTS chat_sessions (
                 id TEXT PRIMARY KEY,
@@ -497,6 +545,48 @@ def _remaining_for_booking(conn, booking_id: int) -> int:
     return min(max(0, int(r[0]) - int(r[1])) for r in rows)
 
 
+def _insert_booking_event(conn, booking_id: int, from_status: str, to_status: str,
+                          actor: str, note: str, ts: int) -> None:
+    conn.execute(text("""
+        INSERT INTO booking_events (booking_id, from_status, to_status, actor, note, created_at)
+        VALUES (:bid, :f, :t, :actor, :note, :ts)
+    """), {"bid": booking_id, "f": from_status, "t": to_status, "actor": actor, "note": note, "ts": ts})
+
+
+def _insert_payment_event(conn, payment_id: int, event_type: str, payload: str, ts: int) -> None:
+    conn.execute(text("""
+        INSERT INTO payment_events (payment_id, type, payload, created_at)
+        VALUES (:pid, :t, :p, :ts)
+    """), {"pid": payment_id, "t": event_type, "p": payload, "ts": ts})
+
+
+def _create_payment_for_booking(conn, booking_id: int, client_id: str,
+                                total_yuan: int, now: int) -> dict:
+    """为订单创建待支付支付单：金额取订单快照（元→分），返回支付单 dict。
+
+    一单一支付单：支付失败后仍复用同一支付单重试，避免重复支付单与库存歧义。
+    """
+    amount = int(total_yuan) * 100
+    result = conn.execute(text("""
+        INSERT INTO payments (
+            payment_no, booking_id, client_id, amount, currency, provider,
+            status, method, created_at, updated_at
+        ) VALUES (NULL, :bid, :cid, :amount, :cur, :prov, 'pending', 'mock_qr', :ts, :ts)
+        RETURNING id
+    """), {
+        "bid": booking_id, "cid": client_id, "amount": amount,
+        "cur": PAYMENT_CURRENCY, "prov": PAYMENT_PROVIDER, "ts": now,
+    })
+    payment_id = int(result.fetchone()[0])
+    payment_no = "PAY{0}-{1:04d}".format(datetime.now(LOCAL_TZ).strftime("%Y%m%d"), payment_id)
+    conn.execute(text("UPDATE payments SET payment_no = :no WHERE id = :pid"),
+                 {"no": payment_no, "pid": payment_id})
+    _insert_payment_event(conn, payment_id, "create", "创建支付单 ¥{0:.2f}".format(amount / 100), now)
+    row = conn.execute(text("SELECT * FROM payments WHERE id = :pid"),
+                       {"pid": payment_id}).fetchone()
+    return dict(row._mapping)
+
+
 def create_booking(
     listing_id: int,
     client_id: str,
@@ -570,35 +660,38 @@ def create_booking(
             now = time.time_ns()
             unit_price = int(listing.price_per_night)
             total_price = unit_price * nights * rooms
+            hold_expires_at = now + PAYMENT_TIMEOUT_MINUTES * 60 * 1_000_000_000
             result = conn.execute(text("""
                 INSERT INTO bookings (
                     listing_id, client_id, created_at, check_in, check_out,
                     nights, rooms, guests, unit_price, total_price,
-                    status, idempotency_key, updated_at
+                    status, idempotency_key, hold_expires_at, updated_at
                 ) VALUES (
                     :lid, :cid, :ts, :ci, :co,
                     :nights, :rooms, :guests, :unit, :total,
-                    'confirmed', :key, :ts
+                    'pending_payment', :key, :hold, :ts
                 ) RETURNING id
             """), {
                 "lid": listing_id, "cid": client_id, "ts": now,
                 "ci": _iso(ci), "co": _iso(co), "nights": nights,
                 "rooms": rooms, "guests": guests,
                 "unit": unit_price, "total": total_price, "key": key,
+                "hold": hold_expires_at,
             })
             booking_id = int(result.fetchone()[0])
             code = "BK{0}-{1:04d}".format(ci.strftime("%Y%m%d"), booking_id)
             conn.execute(text("UPDATE bookings SET code = :code WHERE id = :id"),
                          {"code": code, "id": booking_id})
+            payment = _create_payment_for_booking(conn, booking_id, client_id, total_price, now)
+            conn.execute(text("UPDATE bookings SET payment_no = :no WHERE id = :id"),
+                         {"no": payment["payment_no"], "id": booking_id})
             for day in days:
                 conn.execute(text("""
                     INSERT INTO booking_nights (booking_id, listing_id, stay_date, rooms)
                     VALUES (:bid, :lid, :d, :r)
                 """), {"bid": booking_id, "lid": listing_id, "d": _iso(day), "r": rooms})
-            conn.execute(text("""
-                INSERT INTO booking_events (booking_id, from_status, to_status, actor, note, created_at)
-                VALUES (:bid, '', 'confirmed', :actor, :note, :ts)
-            """), {"bid": booking_id, "actor": client_id, "note": "创建预订", "ts": now})
+            _insert_booking_event(conn, booking_id, "", "pending_payment", client_id,
+                                  "创建预订，待支付", now)
             row = conn.execute(text("SELECT * FROM bookings WHERE id = :id"),
                                {"id": booking_id}).fetchone()
             return True, _booking_to_dict(row, _remaining_for_booking(conn, booking_id))
@@ -683,6 +776,7 @@ def _owned_booking(conn, booking_id: int, client_id: str):
 
 def _status_error(status: str, action: str) -> str:
     messages = {
+        "pending_payment": "订单待支付，请先完成支付",
         "cancelled": "订单已取消",
         "checked_in": "订单已入住",
         "checked_out": "订单已退房",
@@ -717,9 +811,63 @@ def expire_no_shows() -> int:
     return expired
 
 
-def cancel_booking(booking_id: int, client_id: str, reason: str = "") -> tuple[bool, dict]:
-    """取消订单：仅本人、仅待入住、入住日前可取消；回补全部占用夜晚。"""
+def expire_unpaid_bookings() -> int:
+    """超时未支付自动关闭：pending_payment 且已过 hold_expires_at -> 关支付单、取消订单、释放库存。
+
+    惰性扫描（订单列表/详情/支付查询/支付/下单前触发），条件更新抢占：
+    只有支付单仍为 pending/failed 时才关闭，避免与支付成功并发冲突。
+    """
     init_db()
+    now = time.time_ns()
+    engine = _get_engine()
+    expired = 0
+    with engine.begin() as conn:
+        if not _is_postgres():
+            conn.exec_driver_sql("BEGIN IMMEDIATE")
+        rows = conn.execute(text("""
+            SELECT id, payment_no FROM bookings
+            WHERE status = 'pending_payment'
+              AND hold_expires_at IS NOT NULL
+              AND hold_expires_at <= :now
+        """), {"now": now}).fetchall()
+        for row in rows:
+            bid = int(row[0])
+            payment_no = row[1]
+            if payment_no:
+                cur = conn.execute(text("""
+                    UPDATE payments SET status = 'closed', closed_at = :ts, updated_at = :ts
+                    WHERE payment_no = :no AND status IN ('pending', 'failed')
+                """), {"ts": now, "no": payment_no})
+                if cur.rowcount != 1:
+                    # 支付单已支付/已关闭：交给支付或取消流程处理，不在此处动订单
+                    continue
+                pay = conn.execute(text("SELECT id FROM payments WHERE payment_no = :no"),
+                                   {"no": payment_no}).fetchone()
+                if pay is not None:
+                    _insert_payment_event(conn, int(pay[0]), "timeout", "超时未支付，自动关闭", now)
+            cur = conn.execute(text("""
+                UPDATE bookings SET status = 'cancelled', cancelled_at = :ts,
+                    cancel_reason = '超时未支付，自动关闭', updated_at = :ts
+                WHERE id = :id AND status = 'pending_payment'
+            """), {"ts": now, "id": bid})
+            if cur.rowcount != 1:
+                continue
+            _release_nights(conn, bid)
+            _insert_booking_event(conn, bid, "pending_payment", "cancelled", "system",
+                                  "超时未支付，自动关闭", now)
+            expired += 1
+    return expired
+
+
+def cancel_booking(booking_id: int, client_id: str, reason: str = "") -> tuple[bool, dict]:
+    """取消订单：仅本人。
+
+    - pending_payment（未支付）：关闭支付单并释放全部占用夜，随时可取消；
+    - confirmed（已支付待入住）：入住日前可取消，Mock 即时全额退款并释放库存；
+    - 其他状态不可取消。
+    """
+    init_db()
+    expire_unpaid_bookings()
     engine = _get_engine()
     try:
         with engine.begin() as conn:
@@ -727,24 +875,74 @@ def cancel_booking(booking_id: int, client_id: str, reason: str = "") -> tuple[b
                 conn.exec_driver_sql("BEGIN IMMEDIATE")
             row = _owned_booking(conn, booking_id, client_id)
             status = str(row._mapping["status"])
+            payment_no = row._mapping.get("payment_no")
+            now = time.time_ns()
+
+            if status == "pending_payment":
+                if payment_no:
+                    pay = conn.execute(text("SELECT * FROM payments WHERE payment_no = :no"),
+                                       {"no": payment_no}).fetchone()
+                    if pay is not None:
+                        cur = conn.execute(text("""
+                            UPDATE payments SET status = 'closed', closed_at = :ts, updated_at = :ts
+                            WHERE id = :pid AND status IN ('pending', 'failed')
+                        """), {"ts": now, "pid": int(pay._mapping["id"])})
+                        if cur.rowcount != 1:
+                            raise _BookingFailure(
+                                "INVALID_STATE", "订单状态已变化（可能已支付），请刷新后重试", 409
+                            )
+                        _insert_payment_event(conn, int(pay._mapping["id"]), "close",
+                                              "用户取消未支付订单", now)
+                _release_nights(conn, booking_id)
+                conn.execute(text("""
+                    UPDATE bookings SET status = 'cancelled', cancelled_at = :ts,
+                        cancel_reason = :r, updated_at = :ts WHERE id = :id
+                """), {"ts": now, "r": reason or "", "id": booking_id})
+                _insert_booking_event(conn, booking_id, "pending_payment", "cancelled",
+                                      client_id, reason or "取消未支付订单", now)
+                updated = conn.execute(text("SELECT * FROM bookings WHERE id = :id"),
+                                       {"id": booking_id}).fetchone()
+                data = _booking_to_dict(updated)
+                data["refunded"] = False
+                return True, data
+
             if status != "confirmed":
                 raise _BookingFailure("INVALID_STATE", _status_error(status, "取消"), 409)
             ci = _as_date(row._mapping["check_in"])
             if not CANCEL_SAME_DAY and today_local() >= ci:
                 raise _BookingFailure("CANCEL_DEADLINE", "入住当天及之后不可取消", 409)
+
+            refunded = False
+            note = reason or "取消订单"
+            if payment_no:
+                pay = conn.execute(text("SELECT * FROM payments WHERE payment_no = :no"),
+                                   {"no": payment_no}).fetchone()
+                if pay is not None and str(pay._mapping["status"]) == "paid":
+                    # Mock 网关即时退款：paid -> refunded
+                    cur = conn.execute(text("""
+                        UPDATE payments SET status = 'refunded', refunded_at = :ts, updated_at = :ts
+                        WHERE id = :pid AND status = 'paid'
+                    """), {"ts": now, "pid": int(pay._mapping["id"])})
+                    if cur.rowcount == 1:
+                        refunded = True
+                        _insert_payment_event(
+                            conn, int(pay._mapping["id"]), "refund",
+                            "全额退款 ¥{0:.2f}".format(int(pay._mapping["amount"]) / 100), now,
+                        )
+                        if not reason:
+                            note = "取消订单并全额退款"
             _release_nights(conn, booking_id)
-            now = time.time_ns()
             conn.execute(text("""
                 UPDATE bookings SET status = 'cancelled', cancelled_at = :ts,
                     cancel_reason = :r, updated_at = :ts WHERE id = :id
             """), {"ts": now, "r": reason or "", "id": booking_id})
-            conn.execute(text("""
-                INSERT INTO booking_events (booking_id, from_status, to_status, actor, note, created_at)
-                VALUES (:bid, 'confirmed', 'cancelled', :actor, :note, :ts)
-            """), {"bid": booking_id, "actor": client_id, "note": reason or "取消订单", "ts": now})
+            _insert_booking_event(conn, booking_id, "confirmed", "cancelled", client_id, note, now)
             updated = conn.execute(text("SELECT * FROM bookings WHERE id = :id"),
                                    {"id": booking_id}).fetchone()
-            return True, _booking_to_dict(updated)
+            data = _booking_to_dict(updated)
+            data["refunded"] = refunded
+            data["refund_amount"] = int(row._mapping["total_price"]) if refunded else 0
+            return True, data
     except _BookingFailure as exc:
         return False, exc.payload
 
@@ -822,21 +1020,34 @@ def allowed_actions(status: str, check_in, check_out, today: date | None = None)
     today = today or today_local()
     ci, co = _as_date(check_in), _as_date(check_out)
     return {
+        "can_pay": status == "pending_payment",
         "can_check_in": status == "confirmed" and ci <= today < co,
         "can_check_out": status == "checked_in",
-        "can_cancel": status == "confirmed" and (CANCEL_SAME_DAY or today < ci),
+        "can_cancel": status == "pending_payment" or (
+            status == "confirmed" and (CANCEL_SAME_DAY or today < ci)
+        ),
     }
 
 
+_PAYMENT_SELECT = """
+    SELECT b.*, p.status AS payment_status, p.amount AS payment_amount,
+           p.paid_at AS payment_paid_at, p.provider AS payment_provider,
+           p.method AS payment_method, p.provider_trade_no AS provider_trade_no,
+           p.refunded_at AS payment_refunded_at
+    FROM bookings b
+    LEFT JOIN payments p ON p.booking_id = b.id
+"""
+
+
 def list_orders(client_id: str, limit: int = 20, offset: int = 0, status: str = "") -> list[dict]:
-    """查询指定身份的订单，按预订时间倒序、支持分页与状态筛选。"""
+    """查询指定身份的订单，按预订时间倒序、支持分页与状态筛选（附带支付状态）。"""
     init_db()
-    sql = "SELECT * FROM bookings WHERE client_id = :cid"
+    sql = _PAYMENT_SELECT + " WHERE b.client_id = :cid"
     params: dict = {"cid": client_id, "lim": limit, "off": offset}
     if status:
-        sql += " AND status = :st"
+        sql += " AND b.status = :st"
         params["st"] = status
-    sql += " ORDER BY created_at DESC, id DESC LIMIT :lim OFFSET :off"
+    sql += " ORDER BY b.created_at DESC, b.id DESC LIMIT :lim OFFSET :off"
     with _conn() as conn:
         rows = _exec(conn, sql, params).fetchall()
     return [dict(row._mapping) for row in rows]
@@ -855,12 +1066,13 @@ def count_orders(client_id: str, status: str = "") -> int:
 
 
 def get_order_stats(client_id: str) -> tuple[int, int]:
-    """有效订单数与累计消费：取消订单不计入，金额按订单快照 total_price 累加。"""
+    """有效订单数与累计消费：取消/待支付订单不计入，金额按订单快照 total_price 累加。"""
     init_db()
     with _conn() as conn:
         row = _exec(conn, """
             SELECT COUNT(*), COALESCE(SUM(total_price), 0)
-            FROM bookings WHERE client_id = :cid AND status <> 'cancelled'
+            FROM bookings
+            WHERE client_id = :cid AND status NOT IN ('cancelled', 'pending_payment')
         """, {"cid": client_id}).fetchone()
     return int(row[0]), int(row[1])
 
@@ -877,10 +1089,12 @@ def all_order_listing_ids(client_id: str) -> list[int]:
 
 
 def get_booking_detail(booking_id: int, client_id: str) -> tuple[bool, dict]:
-    """订单详情 + 状态事件时间线；非本人返回 404。"""
+    """订单详情 + 状态事件时间线 + 支付事件；非本人返回 404。"""
     init_db()
     with _conn() as conn:
-        row = conn.execute(text("SELECT * FROM bookings WHERE id = :id"), {"id": booking_id}).fetchone()
+        row = conn.execute(
+            text(_PAYMENT_SELECT + " WHERE b.id = :id"), {"id": booking_id}
+        ).fetchone()
         if row is None or str(row._mapping["client_id"]) != str(client_id):
             return False, {"code": "NOT_FOUND", "message": "订单不存在", "status": 404}
         events = conn.execute(text("""
@@ -889,7 +1103,164 @@ def get_booking_detail(booking_id: int, client_id: str) -> tuple[bool, dict]:
         """), {"bid": booking_id}).fetchall()
         data = _booking_to_dict(row)
         data["events"] = [dict(e._mapping) for e in events]
+        pay = conn.execute(text("SELECT id FROM payments WHERE booking_id = :bid"),
+                           {"bid": booking_id}).fetchone()
+        if pay is not None:
+            pevents = conn.execute(text("""
+                SELECT type, payload, created_at FROM payment_events
+                WHERE payment_id = :pid ORDER BY id ASC
+            """), {"pid": int(pay[0])}).fetchall()
+            data["payment_events"] = [dict(e._mapping) for e in pevents]
+        else:
+            data["payment_events"] = []
         return True, data
+
+
+# ---------------------------------------------------------------- 在线支付
+
+def _payment_payload(conn, payment: dict, booking: dict) -> dict:
+    """支付单响应载荷：支付单字段 + 订单关键信息 + 支付事件时间线。"""
+    data = dict(payment)
+    data["booking_status"] = booking.get("status", "")
+    data["code"] = booking.get("code", "")
+    data["hold_expires_at"] = booking.get("hold_expires_at")
+    data["booking_total_price"] = int(booking.get("total_price") or 0)
+    data["check_in"] = booking.get("check_in", "")
+    data["check_out"] = booking.get("check_out", "")
+    data["nights"] = int(booking.get("nights") or 0)
+    data["rooms"] = int(booking.get("rooms") or 1)
+    data["guests"] = int(booking.get("guests") or 1)
+    pevents = conn.execute(text("""
+        SELECT type, payload, created_at FROM payment_events
+        WHERE payment_id = :pid ORDER BY id ASC
+    """), {"pid": int(payment["id"])}).fetchall()
+    data["events"] = [dict(e._mapping) for e in pevents]
+    return data
+
+
+def _load_payment(conn, payment_no: str):
+    return conn.execute(text("SELECT * FROM payments WHERE payment_no = :no"),
+                        {"no": payment_no}).fetchone()
+
+
+def get_payment(payment_no: str, client_id: str = "") -> tuple[bool, dict]:
+    """查询支付单（含订单状态与支付事件）。
+
+    client_id 非空时校验归属，非本人与不存在统一返回 404（不暴露存在性）；
+    回调验签通过后传空串可跳过归属校验（由网关签名保证可信）。
+    """
+    expire_unpaid_bookings()
+    init_db()
+    with _conn() as conn:
+        pay = _load_payment(conn, payment_no)
+        if pay is None or (client_id and str(pay._mapping["client_id"]) != str(client_id)):
+            return False, {"code": "NOT_FOUND", "message": "支付单不存在", "status": 404}
+        booking = conn.execute(text("SELECT * FROM bookings WHERE id = :id"),
+                               {"id": int(pay._mapping["booking_id"])}).fetchone()
+        return True, _payment_payload(
+            conn, dict(pay._mapping), dict(booking._mapping) if booking else {}
+        )
+
+
+def apply_payment_result(payment_no: str, client_id: str, success: bool,
+                         actor: str = "", provider_trade_no: str = "") -> tuple[bool, dict]:
+    """应用支付结果（Mock 收银台确认或网关回调共用）。
+
+    并发与幂等：
+    - 支付成功用条件 UPDATE `WHERE status IN ('pending','failed')` 抢占，
+      重复支付/重复回调读到已 paid 直接返回成功，不重复改状态；
+    - 订单同步用条件 UPDATE `WHERE status='pending_payment'`，若订单已被超时/取消
+      关闭则整事务回滚，不会出现「已支付但订单已取消」的不一致；
+    - 支付失败仅把支付单置 failed 并记事件，订单仍待支付可重试。
+    """
+    expire_unpaid_bookings()
+    init_db()
+    now = time.time_ns()
+    engine = _get_engine()
+    try:
+        with engine.begin() as conn:
+            if not _is_postgres():
+                conn.exec_driver_sql("BEGIN IMMEDIATE")
+            pay = _load_payment(conn, payment_no)
+            if pay is None or (client_id and str(pay._mapping["client_id"]) != str(client_id)):
+                raise _BookingFailure("NOT_FOUND", "支付单不存在", 404)
+            p = dict(pay._mapping)
+            pid, bid = int(p["id"]), int(p["booking_id"])
+            booking = conn.execute(text("SELECT * FROM bookings WHERE id = :id"),
+                                   {"id": bid}).fetchone()
+            if booking is None:
+                raise _BookingFailure("NOT_FOUND", "订单不存在", 404)
+            b = dict(booking._mapping)
+            status = str(p["status"])
+
+            if success:
+                if status == "paid":
+                    return True, _payment_payload(conn, p, b)
+                if status not in ("pending", "failed"):
+                    raise _BookingFailure("INVALID_STATE", "支付单已关闭，无法支付", 409)
+                if str(b["status"]) != "pending_payment":
+                    raise _BookingFailure("INVALID_STATE", "订单当前状态不可支付", 409)
+                hold = int(b.get("hold_expires_at") or 0)
+                if hold and now >= hold:
+                    raise _BookingFailure("PAYMENT_EXPIRED", "支付已超时，请重新下单", 409)
+                trade_no = provider_trade_no or p.get("provider_trade_no") or (
+                    "MOCK-" + payment_no
+                )
+                cur = conn.execute(text("""
+                    UPDATE payments SET status = 'paid', paid_at = :ts,
+                        provider_trade_no = :tn, updated_at = :ts
+                    WHERE id = :pid AND status IN ('pending', 'failed')
+                """), {"ts": now, "tn": trade_no, "pid": pid})
+                if cur.rowcount != 1:
+                    fresh = conn.execute(text("SELECT * FROM payments WHERE id = :pid"),
+                                         {"pid": pid}).fetchone()
+                    if fresh is not None and str(fresh._mapping["status"]) == "paid":
+                        return True, _payment_payload(conn, dict(fresh._mapping), b)
+                    raise _BookingFailure("INVALID_STATE", "支付单状态已变化，请刷新重试", 409)
+                cur2 = conn.execute(text("""
+                    UPDATE bookings SET status = 'confirmed', paid_at = :ts, updated_at = :ts
+                    WHERE id = :bid AND status = 'pending_payment'
+                """), {"ts": now, "bid": bid})
+                if cur2.rowcount != 1:
+                    raise _BookingFailure("INVALID_STATE", "订单当前状态不可支付", 409)
+                _insert_payment_event(
+                    conn, pid, "pay", "支付成功 ¥{0:.2f}".format(int(p["amount"]) / 100), now
+                )
+                _insert_booking_event(conn, bid, "pending_payment", "confirmed",
+                                      actor or str(p["client_id"]), "支付成功", now)
+                fresh = conn.execute(text("SELECT * FROM payments WHERE id = :pid"),
+                                     {"pid": pid}).fetchone()
+                fresh_b = conn.execute(text("SELECT * FROM bookings WHERE id = :bid"),
+                                       {"bid": bid}).fetchone()
+                return True, _payment_payload(
+                    conn, dict(fresh._mapping), dict(fresh_b._mapping)
+                )
+
+            # 支付失败
+            if status in ("pending", "failed"):
+                conn.execute(text(
+                    "UPDATE payments SET status = 'failed', updated_at = :ts WHERE id = :pid"
+                ), {"ts": now, "pid": pid})
+                _insert_payment_event(conn, pid, "fail", "支付失败", now)
+                fresh = conn.execute(text("SELECT * FROM payments WHERE id = :pid"),
+                                     {"pid": pid}).fetchone()
+                return True, _payment_payload(conn, dict(fresh._mapping), b)
+            if status == "paid":
+                # 已支付后收到失败通知：忽略并返回当前状态（幂等确认）
+                return True, _payment_payload(conn, p, b)
+            raise _BookingFailure("INVALID_STATE", "支付单已关闭", 409)
+    except _BookingFailure as exc:
+        return False, exc.payload
+
+
+def record_payment_event(payment_no: str, event_type: str, payload: str = "") -> None:
+    """记录支付审计事件（如回调金额不一致被拒绝）。"""
+    init_db()
+    with _conn() as conn:
+        pay = _load_payment(conn, payment_no)
+        if pay is not None:
+            _insert_payment_event(conn, int(pay._mapping["id"]), event_type,
+                                  payload, time.time_ns())
 
 
 def save_feedback(feedback: Feedback) -> None:

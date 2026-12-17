@@ -36,6 +36,10 @@ services:
       LLM_TIMEOUT: ${LLM_TIMEOUT:-30}
       SERVE_FRONTEND: "0"
       PORT: "8000"
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-mock}
+      PAYMENT_TIMEOUT_MINUTES: ${PAYMENT_TIMEOUT_MINUTES:-15}
+      PAYMENT_CURRENCY: ${PAYMENT_CURRENCY:-CNY}
+      MOCK_PAYMENT_SECRET: ${MOCK_PAYMENT_SECRET:-homestay-mock-pay-secret}
     depends_on:
       db:
         condition: service_healthy

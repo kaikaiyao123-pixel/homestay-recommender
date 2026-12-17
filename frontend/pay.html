@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>收银台 · 民宿房源智能推荐</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%232563eb'/%3E%3Cpath d='M12 30 32 14l20 16v20a4 4 0 0 1-4 4H16a4 4 0 0 1-4-4z' fill='white'/%3E%3Cpath d='M26 54V38h12v16' fill='%232563eb'/%3E%3C/svg%3E">
+<script src="/config.js"></script>
+<style>
+:root {
+  --bg: #f5f7fa; --surface: #ffffff; --primary: #2563eb; --primary-dark: #1d4ed8;
+  --text: #1f2937; --muted: #6b7280; --border: #e5e7eb; --danger: #dc2626;
+  --success: #059669; --warn: #b45309;
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; }
+.brand { text-align: center; margin-bottom: 20px; }
+.brand svg { width: 48px; height: 48px; }
+.brand h1 { margin: 8px 0 4px; font-size: 20px; }
+.brand p { margin: 0; color: var(--muted); font-size: 13px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 26px; width: 100%; max-width: 440px; box-shadow: 0 8px 28px rgba(37,99,235,.08); }
+.card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+.card-head h2 { margin: 0; font-size: 17px; }
+.badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; background: #fef9c3; color: #a16207; }
+.badge.paid { background: #d1fae5; color: #047857; }
+.badge.failed { background: #fee2e2; color: #b91c1c; }
+.badge.closed { background: #e5e7eb; color: #4b5563; }
+.badge.refunded { background: #e0e7ff; color: #4338ca; }
+.info-row { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; padding: 7px 0; border-bottom: 1px dashed var(--border); }
+.info-row span:first-child { color: var(--muted); flex: none; }
+.info-row span:last-child { text-align: right; word-break: break-all; }
+.amount { font-size: 26px; font-weight: 600; color: var(--primary); text-align: center; margin: 16px 0 6px; }
+.countdown { text-align: center; font-size: 13px; color: var(--warn); margin-bottom: 14px; min-height: 20px; }
+.mock-panel { border: 1px dashed #93c5fd; background: #eff6ff; border-radius: 12px; padding: 16px; text-align: center; margin-top: 14px; }
+.mock-panel h3 { margin: 0 0 4px; font-size: 14px; color: var(--primary-dark); }
+.mock-panel p { margin: 0 0 10px; font-size: 12px; color: var(--muted); }
+.qr-box { width: 132px; height: 132px; margin: 0 auto 12px; background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 8px; }
+.qr-box svg { width: 100%; height: 100%; display: block; }
+.btn-row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.btn { border: none; border-radius: 8px; padding: 10px 16px; font-size: 13px; cursor: pointer; }
+.btn.primary { background: var(--success); color: #fff; }
+.btn.primary:hover { background: #047857; }
+.btn.ghost { background: #fff; border: 1px solid var(--border); color: var(--text); }
+.btn.ghost:hover { border-color: var(--primary); color: var(--primary); }
+.btn.danger { background: #fff; border: 1px solid #fca5a5; color: #b91c1c; }
+.btn:disabled { opacity: .6; cursor: not-allowed; }
+.result { text-align: center; margin-top: 16px; }
+.result-icon { width: 54px; height: 54px; margin: 0 auto 8px; }
+.result h3 { margin: 0 0 4px; font-size: 17px; }
+.result p { margin: 0 0 14px; font-size: 13px; color: var(--muted); }
+.actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.actions a { text-decoration: none; }
+.error { color: var(--danger); font-size: 13px; text-align: center; margin: 10px 0 0; min-height: 18px; }
+.hidden { display: none !important; }
+.back { display: inline-block; color: var(--muted); text-decoration: none; font-size: 13px; margin-top: 16px; }
+.back:hover { color: var(--primary); }
+</style>
+</head>
+<body>
+<div class="brand">
+  <svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-label="民宿推荐"><rect width="64" height="64" rx="12" fill="#2563eb"/><path d="M12 30 32 14l20 16v20a4 4 0 0 1-4 4H16a4 4 0 0 1-4-4z" fill="white"/><path d="M26 54V38h12v16" fill="#2563eb"/></svg>
+  <h1>收银台</h1>
+  <p>自建模拟支付网关，下单锁房后请在保留时间内完成支付</p>
+</div>
+<div class="card">
+  <div class="card-head">
+    <h2>订单支付</h2>
+    <span class="badge" id="pay-status">加载中…</span>
+  </div>
+  <div class="amount" id="pay-amount">¥--</div>
+  <div class="countdown" id="countdown"></div>
+  <div class="info-row"><span>订单号</span><span id="order-code">--</span></div>
+  <div class="info-row"><span>入住日期</span><span id="order-dates">--</span></div>
+  <div class="info-row"><span>支付单号</span><span id="payment-no">--</span></div>
+
+  <div class="mock-panel hidden" id="mock-panel">
+    <h3>模拟扫码支付</h3>
+    <p>当前为 Mock 支付网关：点击下方按钮模拟真实支付结果</p>
+    <div class="qr-box" aria-label="模拟支付二维码">
+      <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+        <rect width="100" height="100" fill="#ffffff"/>
+        <rect x="6" y="6" width="26" height="26" fill="none" stroke="#111827" stroke-width="5"/>
+        <rect x="14" y="14" width="10" height="10" fill="#111827"/>
+        <rect x="68" y="6" width="26" height="26" fill="none" stroke="#111827" stroke-width="5"/>
+        <rect x="76" y="14" width="10" height="10" fill="#111827"/>
+        <rect x="6" y="68" width="26" height="26" fill="none" stroke="#111827" stroke-width="5"/>
+        <rect x="14" y="76" width="10" height="10" fill="#111827"/>
+        <rect x="40" y="10" width="6" height="6" fill="#111827"/>
+        <rect x="52" y="10" width="6" height="6" fill="#111827"/>
+        <rect x="40" y="22" width="6" height="6" fill="#111827"/>
+        <rect x="46" y="40" width="6" height="6" fill="#111827"/>
+        <rect x="58" y="40" width="6" height="6" fill="#111827"/>
+        <rect x="70" y="40" width="6" height="6" fill="#111827"/>
+        <rect x="82" y="40" width="6" height="6" fill="#111827"/>
+        <rect x="10" y="42" width="6" height="6" fill="#111827"/>
+        <rect x="22" y="42" width="6" height="6" fill="#111827"/>
+        <rect x="34" y="52" width="6" height="6" fill="#111827"/>
+        <rect x="46" y="52" width="6" height="6" fill="#111827"/>
+        <rect x="58" y="58" width="6" height="6" fill="#111827"/>
+        <rect x="70" y="52" width="6" height="6" fill="#111827"/>
+        <rect x="82" y="58" width="6" height="6" fill="#111827"/>
+        <rect x="10" y="56" width="6" height="6" fill="#111827"/>
+        <rect x="40" y="70" width="6" height="6" fill="#111827"/>
+        <rect x="52" y="76" width="6" height="6" fill="#111827"/>
+        <rect x="64" y="70" width="6" height="6" fill="#111827"/>
+        <rect x="76" y="76" width="6" height="6" fill="#111827"/>
+        <rect x="88" y="70" width="6" height="6" fill="#111827"/>
+        <rect x="40" y="88" width="6" height="6" fill="#111827"/>
+        <rect x="58" y="88" width="6" height="6" fill="#111827"/>
+        <rect x="82" y="88" width="6" height="6" fill="#111827"/>
+      </svg>
+    </div>
+    <div class="btn-row">
+      <button type="button" class="btn primary" id="btn-success">模拟支付成功</button>
+      <button type="button" class="btn ghost" id="btn-fail">模拟支付失败</button>
+      <button type="button" class="btn danger" id="btn-cancel">取消订单</button>
+    </div>
+  </div>
+
+  <div class="result hidden" id="result-panel">
+    <div class="result-icon" id="result-icon"></div>
+    <h3 id="result-title"></h3>
+    <p id="result-desc"></p>
+    <div class="actions">
+      <a class="btn primary" id="btn-orders" href="index.html?open_orders=1">查看我的订单</a>
+      <a class="btn ghost" id="btn-home" href="index.html">返回首页</a>
+    </div>
+  </div>
+  <p class="error" id="pay-error"></p>
+</div>
+<a class="back" href="index.html">← 返回首页</a>
+
+<script>
+// API 基址：默认空串（同源）；前后端分离时由 config.js 注入后端地址。
+const API_BASE = (typeof window.__API_BASE__ === 'string' ? window.__API_BASE__ : '').replace(/\/$/, '');
+let redirectingToLogin = false;
+function goLogin() {
+  if (redirectingToLogin) return;
+  redirectingToLogin = true;
+  var next = encodeURIComponent(window.location.pathname + window.location.search);
+  window.location.replace('login.html?mode=login&next=' + next);
+}
+const _nativeFetch = window.fetch.bind(window);
+window.fetch = async function (input, init) {
+  if (typeof input === 'string' && input.indexOf('/api/') === 0) {
+    input = API_BASE + input;
+  }
+  init = init || {};
+  init.credentials = 'include';
+  const resp = await _nativeFetch(input, init);
+  if (resp.status === 401) {
+    window.localStorage.removeItem('homestay_token');
+    goLogin();
+  }
+  const nativeJson = resp.json.bind(resp);
+  resp.json = function () {
+    const type = resp.headers.get('content-type') || '';
+    if (type.indexOf('application/json') === -1) {
+      return Promise.reject(new Error(
+        '后端服务未响应或返回了非 JSON 内容（HTTP ' + resp.status +
+        '）。请确认已启动后端服务：本地 uvicorn 或 docker compose up。'
+      ));
+    }
+    return nativeJson().catch(function () {
+      return Promise.reject(new Error('后端返回了空的 JSON 响应，请稍后重试。'));
+    });
+  };
+  return resp;
+};
+
+function param(name) {
+  return new URLSearchParams(window.location.search).get(name) || '';
+}
+function getToken() {
+  return window.localStorage.getItem('homestay_token') || '';
+}
+function authHeaders() {
+  const token = getToken();
+  return token ? { 'Authorization': 'Bearer ' + token } : {};
+}
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+
+const PAYMENT_NO = param('payment_no');
+const PAYMENT_STATUS_LABELS = {
+  pending: '待支付', paid: '已支付', failed: '支付失败',
+  closed: '已关闭', refund_pending: '退款中', refunded: '已退款'
+};
+const BOOKING_STATUS_LABELS = {
+  pending_payment: '待支付', confirmed: '待入住', checked_in: '已入住',
+  checked_out: '已退房', cancelled: '已取消', no_show: '未入住'
+};
+let payment = null;
+let pollTimer = null;
+let countdownTimer = null;
+
+function fmtMoney(cents) {
+  return '¥' + (Number(cents || 0) / 100).toFixed(2);
+}
+function fmtTime(iso) {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
+  const pad = function (n) { return n < 10 ? '0' + n : '' + n; };
+  return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+}
+function setError(msg) {
+  document.getElementById('pay-error').textContent = msg || '';
+}
+function setButtonsDisabled(disabled) {
+  ['btn-success', 'btn-fail', 'btn-cancel'].forEach(function (id) {
+    document.getElementById(id).disabled = disabled;
+  });
+}
+
+function render(data) {
+  payment = data;
+  const statusLabel = PAYMENT_STATUS_LABELS[data.status] || data.status;
+  const badge = document.getElementById('pay-status');
+  badge.textContent = statusLabel;
+  badge.className = 'badge ' + (data.status === 'paid' ? 'paid' : (data.status === 'failed' ? 'failed' : (data.status === 'closed' ? 'closed' : (data.status === 'refunded' ? 'refunded' : ''))));
+  document.getElementById('pay-amount').textContent = fmtMoney(data.amount);
+  document.getElementById('order-code').textContent = data.code || ('#' + data.booking_id);
+  document.getElementById('order-dates').textContent = (data.check_in || '--') + ' → ' + (data.check_out || '--') +
+    ' · ' + (data.nights || 0) + ' 晚 · ' + (data.rooms || 1) + ' 间';
+  document.getElementById('payment-no').textContent = data.payment_no;
+
+  const mockPanel = document.getElementById('mock-panel');
+  const resultPanel = document.getElementById('result-panel');
+  const countdown = document.getElementById('countdown');
+
+  if (data.status === 'paid') {
+    mockPanel.classList.add('hidden');
+    resultPanel.classList.remove('hidden');
+    document.getElementById('result-icon').innerHTML =
+      '<svg viewBox="0 0 54 54" xmlns="http://www.w3.org/2000/svg"><circle cx="27" cy="27" r="25" fill="#d1fae5"/><path d="M16 28 L24 36 L39 20" fill="none" stroke="#059669" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    document.getElementById('result-title').textContent = '支付成功';
+    document.getElementById('result-desc').textContent = '订单已确认（' + (BOOKING_STATUS_LABELS[data.booking_status] || data.booking_status) +
+      '），可在「我的订单」办理入住/退房。';
+    countdown.textContent = '支付完成于 ' + fmtTime(data.paid_at);
+    stopTimers();
+    return;
+  }
+  if (data.status === 'closed' || data.status === 'refunded' || data.booking_status === 'cancelled') {
+    mockPanel.classList.add('hidden');
+    resultPanel.classList.remove('hidden');
+    document.getElementById('result-icon').innerHTML =
+      '<svg viewBox="0 0 54 54" xmlns="http://www.w3.org/2000/svg"><circle cx="27" cy="27" r="25" fill="#e5e7eb"/><path d="M18 18 L36 36 M36 18 L18 36" fill="none" stroke="#4b5563" stroke-width="4" stroke-linecap="round"/></svg>';
+    document.getElementById('result-title').textContent = data.status === 'refunded' ? '已退款' : '支付已关闭';
+    document.getElementById('result-desc').textContent = data.booking_status === 'cancelled'
+      ? '订单已取消，占用的房间已释放，可返回首页重新选择日期下单。'
+      : '支付单已关闭，无法继续支付。';
+    document.getElementById('btn-orders').classList.add('hidden');
+    countdown.textContent = '';
+    stopTimers();
+    return;
+  }
+  // 待支付 / 支付失败：展示模拟收银台与倒计时
+  resultPanel.classList.add('hidden');
+  if (data.provider === 'mock') mockPanel.classList.remove('hidden');
+  else mockPanel.classList.add('hidden');
+  if (data.status === 'failed') setError('上次支付失败，可点击「模拟支付成功」重试');
+  startCountdown(data.hold_expires_at);
+  startPolling();
+}
+
+function stopTimers() {
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
+}
+
+function startPolling() {
+  if (pollTimer) return;
+  pollTimer = setInterval(function () { loadPayment(true); }, 3000);
+}
+
+function startCountdown(holdIso) {
+  if (countdownTimer) clearInterval(countdownTimer);
+  const el = document.getElementById('countdown');
+  const deadline = new Date(holdIso).getTime();
+  function tick() {
+    const left = Math.max(0, Math.floor((deadline - Date.now()) / 1000));
+    if (left <= 0) {
+      el.textContent = '已超过支付保留时间，正在关闭订单…';
+      return;
+    }
+    const m = Math.floor(left / 60);
+    const s = left % 60;
+    el.textContent = '请在 ' + (m < 10 ? '0' + m : m) + ':' + (s < 10 ? '0' + s : s) + ' 内完成支付（' + fmtTime(holdIso) + ' 截止）';
+  }
+  tick();
+  countdownTimer = setInterval(tick, 1000);
+}
+
+async function loadPayment(silent) {
+  if (!PAYMENT_NO) {
+    setError('缺少支付单号，请从「我的订单」进入收银台');
+    document.getElementById('pay-status').textContent = '参数错误';
+    return;
+  }
+  try {
+    const resp = await fetch('/api/payments/' + encodeURIComponent(PAYMENT_NO), { headers: authHeaders() });
+    if (!resp.ok) {
+      const data = await resp.json().catch(function () { return {}; });
+      const detail = data.detail || {};
+      const msg = (typeof detail === 'string' ? detail : detail.message) || '支付单不存在或无权访问';
+      if (!silent) setError(msg);
+      document.getElementById('pay-status').textContent = '不可用';
+      return;
+    }
+    const data = await resp.json();
+    if (!silent || !payment || data.status !== payment.status || data.booking_status !== payment.booking_status) {
+      render(data);
+    } else {
+      payment = data;
+    }
+  } catch (e) {
+    if (!silent) setError('加载支付单失败：' + e.message);
+  }
+}
+
+async function submitPay(result) {
+  setError('');
+  setButtonsDisabled(true);
+  try {
+    const resp = await fetch('/api/payments/' + encodeURIComponent(PAYMENT_NO) + '/pay', {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, authHeaders()),
+      body: JSON.stringify({ result: result })
+    });
+    const data = await resp.json().catch(function () { return {}; });
+    if (!resp.ok) {
+      const detail = data.detail || {};
+      setError((typeof detail === 'string' ? detail : detail.message) || '支付失败，请稍后重试');
+      await loadPayment(true);
+      return;
+    }
+    render(data);
+  } catch (e) {
+    setError('支付请求失败：' + e.message);
+  } finally {
+    setButtonsDisabled(false);
+  }
+}
+
+async function cancelOrder() {
+  if (!payment) return;
+  if (!window.confirm('确定取消该订单吗？取消后占用的房间会立即释放。')) return;
+  setError('');
+  setButtonsDisabled(true);
+  try {
+    const resp = await fetch('/api/orders/' + payment.booking_id + '/cancel', {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, authHeaders()),
+      body: JSON.stringify({ reason: '用户取消支付' })
+    });
+    const data = await resp.json().catch(function () { return {}; });
+    if (!resp.ok) {
+      const detail = data.detail || {};
+      setError((typeof detail === 'string' ? detail : detail.message) || '取消订单失败');
+    }
+    await loadPayment(true);
+  } catch (e) {
+    setError('取消订单失败：' + e.message);
+  } finally {
+    setButtonsDisabled(false);
+  }
+}
+
+document.getElementById('btn-success').addEventListener('click', function () { submitPay('success'); });
+document.getElementById('btn-fail').addEventListener('click', function () { submitPay('fail'); });
+document.getElementById('btn-cancel').addEventListener('click', cancelOrder);
+
+// 强制登录：未登录访问收银台先跳登录页，登录后回到本页
+if (!getToken()) {
+  goLogin();
+} else {
+  loadPayment(false);
+}
+</script>
+</body>
+</html>

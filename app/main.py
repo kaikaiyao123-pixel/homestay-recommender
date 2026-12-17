@@ -20,6 +20,7 @@ from app.database import (
     all_order_listing_ids,
     allowed_actions,
     append_chat_message,
+    apply_payment_result,
     cancel_booking,
     check_in_booking,
     check_out_booking,
@@ -30,11 +31,13 @@ from app.database import (
     create_user,
     ensure_inventory,
     expire_no_shows,
+    expire_unpaid_bookings,
     get_all_available_rooms,
     get_available_rooms,
     get_booking_detail,
     get_calendar,
     get_order_stats as db_order_stats,
+    get_payment,
     get_user_by_name,
     init_db,
     list_orders,
@@ -42,6 +45,7 @@ from app.database import (
     load_chat_history,
     load_feedback,
     migrate_guest_feedback,
+    record_payment_event,
     save_feedback,
     session_belongs_to,
     today_local,
@@ -56,8 +60,10 @@ from app.models import (
     OrderItem,
     OrderListResponse,
     OrderStatsResponse,
+    PaymentEvent,
     UserPreference,
 )
+from app.payments import current_provider_name, get_provider
 from app.recommender import Recommendation, recommend
 from app.seed import DESTINATIONS, TAGS, get_listing_by_id, load_listings
 
@@ -424,11 +430,18 @@ class BookingResponse(BaseModel):
     remaining_rooms: int
     message: str
     client_id: str
+    payment_no: str = ""
+    payment_amount: int = 0
+    hold_expires_at: datetime | None = None
+    pay_url: str = ""
 
 
 @app.post("/api/bookings", response_model=BookingResponse, status_code=201)
 def post_booking(request: Request, payload: BookingRequest):
-    """多日预订：按夜原子扣减库存，任一晚不足整单回滚并返回 409（含冲突日期）。"""
+    """多日预订：按夜原子扣减库存并创建待支付订单与支付单（超时未支付自动释放）。
+
+    任一晚不足整单回滚并返回 409（含冲突日期）；响应带支付单号与收银台地址。
+    """
     client_id = resolve_client_id(request, payload.client_id)
     ok, result = create_booking(
         payload.listing_id,
@@ -441,6 +454,8 @@ def post_booking(request: Request, payload: BookingRequest):
     )
     if not ok:
         raise HTTPException(status_code=int(result.get("status", 409)), detail=result)
+    payment_no = str(result.get("payment_no") or "")
+    hold_raw = result.get("hold_expires_at")
     return BookingResponse(
         status=result["status"],
         id=int(result["id"]),
@@ -454,8 +469,12 @@ def post_booking(request: Request, payload: BookingRequest):
         unit_price=int(result["unit_price"]),
         total_price=int(result["total_price"]),
         remaining_rooms=int(result.get("remaining_rooms", 0)),
-        message="预订成功",
+        message="预订成功，请尽快完成支付",
         client_id=client_id,
+        payment_no=payment_no,
+        payment_amount=int(result["total_price"]) * 100,
+        hold_expires_at=_ns_to_datetime(int(hold_raw)) if hold_raw else None,
+        pay_url=f"pay.html?payment_no={payment_no}" if payment_no else "",
     )
 
 
@@ -475,14 +494,16 @@ def _ns_to_datetime(value: int) -> datetime:
 
 
 def _order_item_from_row(row: dict) -> OrderItem:
-    """把订单行组装成带房源展示信息、状态与可执行动作的 OrderItem。"""
+    """把订单行组装成带房源展示信息、状态、支付与可执行动作的 OrderItem。"""
     listing = get_listing_by_id(row["listing_id"])
     if row.get("check_in") and row.get("check_out"):
         actions = allowed_actions(
             row.get("status", "confirmed"), row["check_in"], row["check_out"]
         )
     else:
-        actions = {"can_check_in": False, "can_check_out": False, "can_cancel": False}
+        actions = {"can_pay": False, "can_check_in": False, "can_check_out": False, "can_cancel": False}
+    paid_raw = row.get("payment_paid_at") or row.get("paid_at")
+    hold_raw = row.get("hold_expires_at")
     return OrderItem(
         id=int(row["id"]),
         listing_id=int(row["listing_id"]),
@@ -500,6 +521,11 @@ def _order_item_from_row(row: dict) -> OrderItem:
         unit_price=int(row.get("unit_price") or 0),
         total_price=int(row.get("total_price") or 0),
         status=row.get("status") or "confirmed",
+        payment_no=row.get("payment_no") or "",
+        payment_status=row.get("payment_status") or "",
+        payment_amount=int(row.get("payment_amount") or 0),
+        paid_at=_ns_to_datetime(int(paid_raw)) if paid_raw else None,
+        hold_expires_at=_ns_to_datetime(int(hold_raw)) if hold_raw else None,
         **actions,
     )
 
@@ -526,6 +552,7 @@ def get_orders(
         raise HTTPException(status_code=422, detail="offset 不能为负")
     if status and status not in ORDER_STATUSES:
         raise HTTPException(status_code=422, detail="无效的订单状态筛选")
+    expire_unpaid_bookings()
     expire_no_shows()
     identity = current_identity(request, client_id)
     rows = list_orders(identity.client_id, limit=limit, offset=offset, status=status)
@@ -540,7 +567,8 @@ def get_orders(
 
 @app.get("/api/orders/stats", response_model=OrderStatsResponse)
 def get_order_stats(request: Request, client_id: str = ""):
-    """当前身份的订单统计：有效订单数与累计消费（取消订单不计入）。"""
+    """当前身份的订单统计：有效订单数与累计消费（取消与待支付订单不计入）。"""
+    expire_unpaid_bookings()
     expire_no_shows()
     identity = current_identity(request, client_id)
     total_orders, total_spent = db_order_stats(identity.client_id)
@@ -549,7 +577,8 @@ def get_order_stats(request: Request, client_id: str = ""):
 
 @app.get("/api/orders/{order_id}", response_model=OrderDetailResponse)
 def get_order(order_id: int, request: Request, client_id: str = ""):
-    """订单详情 + 状态时间线；非本人返回 404。"""
+    """订单详情 + 状态时间线 + 支付事件；非本人返回 404。"""
+    expire_unpaid_bookings()
     expire_no_shows()
     identity = current_identity(request, client_id)
     ok, data = get_booking_detail(order_id, identity.client_id)
@@ -565,7 +594,17 @@ def get_order(order_id: int, request: Request, client_id: str = ""):
         )
         for e in data.get("events", [])
     ]
-    return OrderDetailResponse(order=_order_item_from_row(data), events=events)
+    payment_events = [
+        PaymentEvent(
+            type=e["type"],
+            payload=e.get("payload", ""),
+            created_at=_ns_to_datetime(int(e["created_at"])),
+        )
+        for e in data.get("payment_events", [])
+    ]
+    return OrderDetailResponse(
+        order=_order_item_from_row(data), events=events, payment_events=payment_events
+    )
 
 
 class OrderActionResponse(BaseModel):
@@ -605,13 +644,166 @@ def post_cancel(
     payload: CancelRequest | None = None,
     client_id: str = "",
 ):
-    """取消订单：仅订单本人、待入住且入住日前；回补全部占用夜库存。"""
+    """取消订单：仅订单本人；待支付直接关闭释放库存，已支付入住日前取消全额退款。"""
     identity = current_identity(request, client_id)
     reason = payload.reason if payload else ""
     ok, result = cancel_booking(order_id, identity.client_id, reason=reason)
     if not ok:
         raise HTTPException(status_code=int(result.get("status", 409)), detail=result)
-    return OrderActionResponse(status=result["status"], id=order_id, message="取消成功")
+    message = "取消成功"
+    if result.get("refunded"):
+        message = f"取消成功，已全额退款 ¥{int(result.get('refund_amount', 0))}"
+    return OrderActionResponse(status=result["status"], id=order_id, message=message)
+
+
+class PaymentResponse(BaseModel):
+    """支付单状态（收银台轮询 / 支付结果）。"""
+
+    payment_no: str
+    booking_id: int
+    amount: int = Field(ge=0, description="支付金额（分）")
+    currency: str = "CNY"
+    provider: str = "mock"
+    status: str
+    method: str = ""
+    provider_trade_no: str = ""
+    paid_at: datetime | None = None
+    closed_at: datetime | None = None
+    refunded_at: datetime | None = None
+    hold_expires_at: datetime | None = None
+    booking_status: str = ""
+    code: str = ""
+    check_in: str = ""
+    check_out: str = ""
+    nights: int = 0
+    rooms: int = 1
+    booking_total_price: int = 0
+    events: list[PaymentEvent] = Field(default_factory=list)
+    message: str = ""
+
+
+def _payment_response(data: dict, message: str = "") -> PaymentResponse:
+    """把数据库支付单 dict 转为响应模型（纳秒时间戳 -> datetime）。"""
+    def _dt(key):
+        raw = data.get(key)
+        return _ns_to_datetime(int(raw)) if raw else None
+
+    return PaymentResponse(
+        payment_no=str(data.get("payment_no") or ""),
+        booking_id=int(data.get("booking_id") or 0),
+        amount=int(data.get("amount") or 0),
+        currency=str(data.get("currency") or "CNY"),
+        provider=str(data.get("provider") or "mock"),
+        status=str(data.get("status") or "pending"),
+        method=str(data.get("method") or ""),
+        provider_trade_no=str(data.get("provider_trade_no") or ""),
+        paid_at=_dt("paid_at"),
+        closed_at=_dt("closed_at"),
+        refunded_at=_dt("refunded_at"),
+        hold_expires_at=_dt("hold_expires_at"),
+        booking_status=str(data.get("booking_status") or ""),
+        code=str(data.get("code") or ""),
+        check_in=str(data.get("check_in") or ""),
+        check_out=str(data.get("check_out") or ""),
+        nights=int(data.get("nights") or 0),
+        rooms=int(data.get("rooms") or 1),
+        booking_total_price=int(data.get("booking_total_price") or 0),
+        events=[
+            PaymentEvent(
+                type=e.get("type", ""),
+                payload=e.get("payload", ""),
+                created_at=_ns_to_datetime(int(e.get("created_at") or 0)),
+            )
+            for e in data.get("events", [])
+        ],
+        message=message,
+    )
+
+
+@app.get("/api/payments/{payment_no}", response_model=PaymentResponse)
+def get_payment_status(payment_no: str, request: Request, client_id: str = ""):
+    """查询支付单状态（收银台轮询）；仅本人，非本人返回 404。"""
+    identity = current_identity(request, client_id)
+    ok, data = get_payment(payment_no, identity.client_id)
+    if not ok:
+        raise HTTPException(status_code=int(data.get("status", 404)), detail=data.get("message", "支付单不存在"))
+    return _payment_response(data)
+
+
+class PayRequest(BaseModel):
+    result: str = Field(default="success", description="模拟支付结果：success / fail")
+
+
+@app.post("/api/payments/{payment_no}/pay", response_model=PaymentResponse)
+def post_mock_pay(
+    payment_no: str,
+    request: Request,
+    payload: PayRequest | None = None,
+    client_id: str = "",
+):
+    """自建模拟收银台确认支付：仅 PAYMENT_PROVIDER=mock 时可用，仅支付单本人。
+
+    result=success 将支付单置 paid 并把订单从 pending_payment 置 confirmed（幂等）；
+    result=fail 将支付单置 failed，订单仍待支付可重试。
+    """
+    if current_provider_name() != "mock":
+        raise HTTPException(status_code=404, detail="模拟支付接口已禁用（当前为真实网关）")
+    result = (payload.result if payload else "success").strip().lower()
+    if result not in ("success", "fail"):
+        raise HTTPException(status_code=422, detail="result 只能是 success 或 fail")
+    identity = current_identity(request, client_id)
+    ok, data = apply_payment_result(
+        payment_no, identity.client_id, success=(result == "success"), actor=identity.client_id
+    )
+    if not ok:
+        raise HTTPException(status_code=int(data.get("status", 409)), detail=data)
+    message = "支付成功" if data.get("status") == "paid" else "支付失败，请重试"
+    return _payment_response(data, message=message)
+
+
+class NotifyRequest(BaseModel):
+    payment_no: str
+    amount: int = Field(ge=0, description="网关通知金额（分）")
+    status: str = Field(description="paid / failed")
+    provider_trade_no: str = ""
+    sign: str = ""
+
+
+@app.post("/api/payments/notify/{provider}")
+def post_payment_notify(provider: str, payload: NotifyRequest):
+    """支付网关异步回调入口：验签 -> 校验金额 -> 幂等应用结果；无需 JWT。
+
+    真实网关接入后由网关服务端调用；Mock 网关用 HMAC-SHA256 签名模拟验签。
+    """
+    configured = current_provider_name()
+    provider_obj = get_provider(provider)
+    if provider_obj is None or provider.lower() != configured:
+        raise HTTPException(status_code=404, detail="不支持的支付网关")
+    raw = payload.model_dump()
+    if not provider_obj.verify_notify(raw):
+        raise HTTPException(status_code=400, detail="签名校验失败")
+    ok, data = get_payment(payload.payment_no, "")
+    if not ok:
+        raise HTTPException(status_code=404, detail="支付单不存在")
+    if int(payload.amount) != int(data.get("amount", -1)):
+        record_payment_event(
+            payload.payment_no, "notify_reject",
+            f"回调金额不一致：通知 {payload.amount} 分 / 应付 {data.get('amount')} 分",
+        )
+        raise HTTPException(status_code=400, detail="金额不一致，拒绝确认")
+    status = payload.status.strip().lower()
+    if status not in ("paid", "failed"):
+        raise HTTPException(status_code=422, detail="status 只能是 paid 或 failed")
+    ok, result = apply_payment_result(
+        payload.payment_no,
+        "",
+        success=(status == "paid"),
+        actor=f"provider:{provider}",
+        provider_trade_no=payload.provider_trade_no or provider_obj.trade_no(payload.payment_no),
+    )
+    if not ok:
+        raise HTTPException(status_code=int(result.get("status", 409)), detail=result)
+    return {"code": "SUCCESS", "payment_no": payload.payment_no, "status": result.get("status")}
 
 
 class ChatRequest(BaseModel):

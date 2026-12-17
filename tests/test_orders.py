@@ -16,16 +16,6 @@ def _dates():
     return today.isoformat(), (today + timedelta(days=1)).isoformat()
 
 
-def _dates():
-    today = database.today_local()
-    return today.isoformat(), (today + timedelta(days=1)).isoformat()
-
-
-def _dates():
-    today = database.today_local()
-    return today.isoformat(), (today + timedelta(days=1)).isoformat()
-
-
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setattr(database, "DB_PATH", Path(tempfile.mkdtemp()) / "orders.db")
@@ -44,14 +34,33 @@ def header(token):
     return {"Authorization": f"Bearer {token}"}
 
 
-def book(client, listing_id, token=None, visitor_cookie=False):
+def pay(client, payment_no, token=None, client_id=""):
+    kwargs = {}
+    if token:
+        kwargs["headers"] = header(token)
+    if client_id:
+        kwargs["params"] = {"client_id": client_id}
+    return client.post(
+        f"/api/payments/{payment_no}/pay", json={"result": "success"}, **kwargs
+    )
+
+
+def book(client, listing_id, token=None, pay_now=True):
+    """下单并（默认）完成 Mock 支付，使订单进入 confirmed 待入住状态。"""
     kwargs = {}
     if token:
         kwargs["headers"] = header(token)
     ci, co = _dates()
-    return client.post("/api/bookings", json={
+    resp = client.post("/api/bookings", json={
         "listing_id": listing_id, "check_in": ci, "check_out": co,
     }, **kwargs)
+    if pay_now and resp.status_code == 201:
+        cid = resp.json().get("client_id", "")
+        # 游客 Cookie 身份由 Cookie 解析；legacy 匿名身份需带 client_id 查询参数
+        r = pay(client, resp.json()["payment_no"], token,
+                client_id="" if cid.startswith(("v_", "u_")) else cid)
+        assert r.status_code == 200, r.text
+    return resp
 
 
 # ---- 身份隔离 ----
@@ -158,6 +167,7 @@ def test_legacy_booking_visible_in_orders(client):
     })
     assert resp.status_code == 201
     assert resp.json()["client_id"] == cid
+    assert pay(client, resp.json()["payment_no"], client_id=cid).status_code == 200
 
     rows = client.get("/api/orders", params={"client_id": cid}).json()
     assert rows["total"] == 1

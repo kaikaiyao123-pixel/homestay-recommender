@@ -24,8 +24,9 @@
 - **冷启动降级**：目的地无匹配房源时推荐热门房源并提示，不返回空白结果
 - **种子数据**：40 条房源，覆盖 10 个目的地、20 个风格标签
 - **多日预订与按夜库存**：入住/离店日期区间（离店日不占当晚），按天展示余量与总价（单价快照 × 晚数 × 间数）；单事务内按日期升序原子扣减每晚库存，任一晚不足整单回滚，绝不超卖；支持幂等键防重复提交
-- **订单状态与入住退房**：订单状态机 `待入住 → 已入住 → 已退房`，入住前可取消、逾期未入住自动关闭；用户本人可办理入住/退房（支持提前退房并释放未住夜库存），所有流转写入事件时间线
-- **订单中心**：「我的订单」按身份隔离展示历史预订（状态徽章、入住/离店日期、晚数、总价、订单号、时间线），支持分页、状态筛选与累计消费统计；订单只从 JWT 解析身份（后端兼容游客凭证），客户端无法查他人订单
+- **订单状态与入住退房**：订单状态机 `待支付 → 待入住 → 已入住 → 已退房`，待支付可随时取消，已支付入住前可取消（全额退款），逾期未入住自动关闭；用户本人可办理入住/退房（支持提前退房并释放未住夜库存），所有流转写入事件时间线
+- **在线支付（Mock 收银台）**：下单先锁库存进入 `pending_payment`，15 分钟内完成支付才确认订单，超时自动关闭并释放房间；独立收银台 `pay.html` 展示金额、倒计时与模拟二维码，支持模拟支付成功/失败/取消；支付确认与网关回调均为条件更新幂等，回调验签 + 金额校验，已支付订单入住日前取消全额退款；支付网关抽象为可插拔 Provider（默认 Mock），真实网关按 `PAYMENT_PROVIDER` 切换
+- **订单中心**：「我的订单」按身份隔离展示历史预订（状态徽章、入住/离店日期、晚数、总价、订单号、支付状态与时间线），待支付订单提供「去支付/取消订单」，已支付订单提供入住/退房/取消退款，支持分页、状态筛选与累计消费统计；订单只从 JWT 解析身份（后端兼容游客凭证），客户端无法查他人订单
 - **智能客服**：右下角悬浮图标发起自然语言对话，客服可查房源/余量/反馈并给具体方案；只读不代订，会话按用户隔离，无密钥时离线降级
 
 ## 技术栈
@@ -36,7 +37,7 @@
 - 前端：原生 HTML/CSS/JS 单页（零构建、零外部依赖），`config.js` 注入 API 基址
 - 认证：JWT（HS256）+ pbkdf2_hmac 加盐哈希（200000 轮）+ 恒定时间比较
 - 编排：Docker Compose 一键拉起 db + backend + frontend
-- 测试：pytest + FastAPI TestClient（230 项，含 CI 配置自检、鉴权越权矩阵、生产密钥强制、独立登录页自检、JSON 解析容错、订单列表闭环、Docker 前端页面完整性）
+- 测试：pytest + FastAPI TestClient（260 项，含 CI 配置自检、鉴权越权矩阵、生产密钥强制、独立登录页自检、收银台自检、支付幂等与回调验签、JSON 解析容错、订单列表闭环、Docker 前端页面完整性）
 - CI：GitHub Actions，push/PR 时在 Python 3.11/3.12/3.13 三个版本自动跑测试
 
 ## 启动
@@ -84,7 +85,7 @@ http://localhost:8000
 pytest tests/ -q
 ```
 
-当前共 230 项测试，覆盖数据模型、推荐算法、API 接口、用户隔离、反馈幂等性、输入校验、冷启动降级、JWT 认证、鉴权防串号（越权矩阵）、生产密钥强制、游客迁移、模型层、大模型客户端、Agent Loop、库存并发预订、智能客服、PostgreSQL 时间戳迁移、多日预订与按夜库存、并发抢房与整单回滚、幂等重放、取消回补、入住/退房状态机、逾期未入住、订单越权隔离、旧数据迁移、多日预订与按夜库存、并发抢房与整单回滚、幂等重放、取消回补、入住/退房状态机、逾期未入住、订单越权隔离、旧数据迁移、前端自检、强制登录自检、独立登录页自检、JSON 解析容错、订单列表闭环、CI 配置自检、Docker 前端页面完整性、作品集交付物自检。
+当前共 260 项测试，覆盖数据模型、推荐算法、API 接口、用户隔离、反馈幂等性、输入校验、冷启动降级、JWT 认证、鉴权防串号（越权矩阵）、生产密钥强制、游客迁移、模型层、大模型客户端、Agent Loop、库存并发预订、智能客服、PostgreSQL 时间戳迁移、多日预订与按夜库存、并发抢房与整单回滚、幂等重放、取消回补、入住/退房状态机、逾期未入住、订单越权隔离、旧数据迁移、在线支付（下单锁库存、Mock 支付成功/失败/重试、支付幂等、回调验签与金额校验、超时释放、待支付取消、已支付退款、支付与取消并发竞态、支付越权隔离）、前端自检、强制登录自检、独立登录页自检、收银台自检、JSON 解析容错、订单列表闭环、CI 配置自检、Docker 前端页面完整性、作品集交付物自检。
 
 ## API 一览
 
@@ -102,12 +103,15 @@ pytest tests/ -q
 | POST | `/api/recommend-agent` | 大模型 Agent Loop 推荐，返回 `recommendations` + `agent_trace` + `mode`/`llm_used`/`rounds`/`fallback` |
 | GET | `/api/listings/{id}/calendar` | 按天查询容量与余量（`from`/`to`，默认今天起 30 天） |
 | GET | `/api/listings/{id}/availability` | 查询日期区间可订性、最低余量与总价（`check_in`/`check_out`/`rooms`） |
-| POST | `/api/bookings` | 多日预订：`check_in`/`check_out`/`rooms`/`guests`/`idempotency_key`；按夜原子扣减，售罄 409 并指出冲突日期 |
-| GET | `/api/orders` | 订单列表（支持 `status` 筛选），返回日期、晚数、总价、状态与 `can_check_in`/`can_check_out`/`can_cancel` |
-| GET | `/api/orders/{id}` | 订单详情 + 状态事件时间线（仅本人） |
+| POST | `/api/bookings` | 多日预订：`check_in`/`check_out`/`rooms`/`guests`/`idempotency_key`；按夜原子扣减并创建待支付订单与支付单，返回 `payment_no`/`payment_amount`/`hold_expires_at`/`pay_url`，售罄 409 并指出冲突日期 |
+| GET | `/api/payments/{payment_no}` | 查询支付单状态（金额、支付状态、订单状态、倒计时截止时间与支付事件；仅本人） |
+| POST | `/api/payments/{payment_no}/pay` | 模拟收银台确认支付：`{"result":"success"\|"fail"}`；仅 Mock 网关启用、仅本人；成功幂等确认订单，失败可重试 |
+| POST | `/api/payments/notify/{provider}` | 支付网关异步回调：验签 + 金额校验 + 幂等应用结果（无需 JWT） |
+| GET | `/api/orders` | 订单列表（支持 `status` 筛选），返回日期、晚数、总价、状态、支付信息与 `can_pay`/`can_check_in`/`can_check_out`/`can_cancel` |
+| GET | `/api/orders/{id}` | 订单详情 + 状态事件时间线 + 支付事件（仅本人） |
 | POST | `/api/orders/{id}/check-in` | 办理入住（仅本人，入住日当天至离店日前） |
 | POST | `/api/orders/{id}/check-out` | 办理退房（仅本人，已入住；支持提前退房释放剩余夜） |
-| POST | `/api/orders/{id}/cancel` | 取消订单（仅本人，入住日前；回补全部占用夜） |
+| POST | `/api/orders/{id}/cancel` | 取消订单（仅本人）：待支付直接关闭支付单并释放库存；已支付入住日前取消全额退款并释放库存 |
 | GET | `/api/bookings/count` | 预订流水条数（可按 `listing_id` 过滤） |
 | POST | `/api/chat` | 智能客服对话，返回 `reply`/`session_id`/`mode`/`tools_used` |
 | GET | `/api/chat/history` | 读取客服会话历史（需 `session_id` + `client_id`，按身份隔离） |
@@ -159,9 +163,18 @@ Docker Compose 部署时，backend 服务会从 `.env` 读取上述四个 `LLM_*
 
 ## 库存与并发预订
 
-每套房源初始 3 间可订房，余量实时显示在房源卡片、详情与推荐结果中。预订接口用 `BEGIN IMMEDIATE` 取得写锁后执行条件更新 `UPDATE inventory SET available_rooms = available_rooms - 1 WHERE listing_id = ? AND available_rooms > 0`，只有真正扣减到 1 行的请求才算成功——这避免了"先查余量再扣减"在并发下两人同时读到 1 间而双双成功的超卖问题。
+每套房源初始 3 间可订房，余量实时显示在房源卡片、详情与推荐结果中。库存按**夜**管理：`room_inventory(listing_id, stay_date)` 记录每晚容量与占用，订单用 `booking_nights` 记录占用的夜晚。下单在单事务内按日期升序执行条件更新 `UPDATE room_inventory SET booked_rooms = booked_rooms + :r WHERE listing_id = :lid AND stay_date = :d AND booked_rooms + :r <= total_rooms`，任一晚未扣到 1 行即整单回滚并返回 409（含冲突日期）；SQLite 用 `BEGIN IMMEDIATE` 写锁，PostgreSQL 靠行级锁，升序加锁避免交叉日期死锁。离店日不占当晚，相邻日期互不冲突。
 
-`tests/test_booking.py` 用多线程 Barrier 对齐发起请求，验证：库存 1 间时 2 人争抢只有 1 人成功；库存 3 间时 10 人抢恰好 3 人成功、余量归零、流水恰好 3 条。失败请求返回 409 并携带最新余量，前端据此刷新卡片状态。
+`tests/test_booking.py` 与 `tests/test_multiday_booking.py` 用多线程 Barrier 对齐发起请求，验证：库存 1 间时 2 人争抢只有 1 人成功；库存 3 间时 10 人抢恰好 3 人成功、余量归零；多日订单某一晚售罄时整单回滚不留部分扣减。
+
+## 在线支付（Mock 收银台）
+
+下单与支付拆成两步：`POST /api/bookings` 先锁库存并创建 `pending_payment` 订单与待支付支付单（金额按「分」存储，取订单 `total_price` 快照），默认保留 15 分钟；前端跳转独立收银台 `pay.html` 展示金额、倒计时与模拟二维码，可模拟支付成功/失败/取消。支付成功用条件更新 `UPDATE payments SET status='paid' WHERE payment_no=:no AND status IN ('pending','failed')` 抢占，并同步 `UPDATE bookings SET status='confirmed' WHERE id=:bid AND status='pending_payment'`，重复支付/重复回调直接幂等返回；支付失败只置支付单 `failed`，订单仍待支付可重试。
+
+- **超时释放**：订单列表/详情/支付查询/支付/下单前惰性扫描 `pending_payment` 且超过 `hold_expires_at` 的订单，关闭支付单、取消订单并回补 `booking_nights` 库存；与支付成功并发时由条件更新保证只有一方生效。
+- **回调验签**：`POST /api/payments/notify/{provider}` 由 `app/payments.py` 的 Provider 验签（Mock 用 HMAC-SHA256 模拟真实网关），校验金额与应付一致后才确认，金额不一致记录 `notify_reject` 事件并返回 400。
+- **退款**：待支付订单取消直接关闭支付单并释放库存；已支付订单在入住日前取消全额退款（Mock 即时 `paid → refunded`）并释放库存，入住当天及之后不可取消。
+- **可插拔网关**：`PAYMENT_PROVIDER=mock` 时注册模拟支付接口；切到真实网关后 `/pay` 自动禁用，仅回调接口生效。相关环境变量：`PAYMENT_PROVIDER`、`PAYMENT_TIMEOUT_MINUTES`、`PAYMENT_CURRENCY`、`MOCK_PAYMENT_SECRET`。
 
 ## 智能客服
 
@@ -176,11 +189,12 @@ Docker Compose 部署时，backend 服务会从 `.env` 读取上述四个 `LLM_*
 
 ## MVP 范围之外
 
-预订与支付、即时通讯、地图找房、多端 App、向量检索 / RAG（当前为规则 + ItemCF + Agent 工具调用）。
+真实支付网关对接（当前为自建 Mock 收银台，已抽象 Provider 接口）、即时通讯、地图找房、多端 App、向量检索 / RAG（当前为规则 + ItemCF + Agent 工具调用）。
 
 ## 项目亮点（作品集）
 
-- **完整的工程闭环**：每个功能模块独立 commit + 配套测试，共 56 个 commit，230 项测试全绿
+- **完整的工程闭环**：每个功能模块独立 commit + 配套测试，共 58 个 commit，260 项测试全绿
+- **支付闭环**：Mock 收银台 + 可插拔 Provider，覆盖下单锁库存、15 分钟超时释放、支付幂等、回调验签与金额校验、取消退款与支付/取消并发竞态
 - **可审计的 AI 决策**：Agent loop 逐轮记录思考与工具观察，真实大模型与离线降级两条路径共用同一套循环，异常一律降级不 500
 - **可解释推荐**：每条推荐附具体理由，并优先展示反馈相关的降权/加权原因
 - **健壮性设计**：用户隔离、反馈幂等、预算校验、冷启动降级，覆盖真实边界场景

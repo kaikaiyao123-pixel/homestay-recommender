@@ -6,8 +6,6 @@
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
-from datetime import timedelta
-from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -135,7 +133,9 @@ def test_bookings_api_success_and_sold_out(client):
     assert resp.status_code == 201
     data = resp.json()
     assert data["remaining_rooms"] == 0
-    assert data["status"] == "confirmed"
+    assert data["status"] == "pending_payment"
+    assert data["payment_no"].startswith("PAY")
+    assert data["payment_amount"] == data["total_price"] * 100
     assert data["nights"] == 1 and data["rooms"] == 1
 
     resp2 = client.post("/api/bookings", json={

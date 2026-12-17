@@ -270,12 +270,12 @@ __SECTIONS__
     bodies["highlights"] = """
 <ul class="clean">
 <li><strong>可解释推荐</strong>：每条结果附具体理由，反馈相关理由优先展示，区分“跳过 / 不喜欢 / 收藏”。</li>
-<li><strong>登录注册与用户隔离</strong>：JWT（HS256）凭证，身份由服务端从 token 解析，忽略请求体伪造的 client_id；游客反馈注册后可迁移到账号。</li>
+<li><strong>登录注册与用户隔离</strong>：JWT（HS256）凭证，身份由服务端从 token 解析，忽略请求体伪造的 client_id；强制登录，未登录访问主页自动跳转登录页。</li>
 <li><strong>反馈幂等</strong>：同一用户同一房源仅保留最新一条反馈，重复提交为覆盖而非累加。</li>
 <li><strong>可插拔模型层</strong>：Ranker 协议 + ItemCF 协同过滤，模型分与规则分融合；不注入模型时行为与纯规则版完全一致。</li>
 <li><strong>大模型 Agent Loop</strong>：思考 → 工具调用 → 观察 → 再决策，真实调用 OpenAI-compatible 大模型；逐轮轨迹可审计，无密钥自动降级为确定性循环，异常安全回退规则推荐。</li>
 <li><strong>并发安全的库存预订</strong>：数据库原子扣减（写锁 + 条件 UPDATE），两人争抢最后一间只有一人成功；多线程测试验证 10 人抢 3 间恰好 3 人成功、绝不超卖。</li>
-<li><strong>订单中心</strong>：「我的订单」按身份隔离展示历史预订，房源信息实时关联、支持分页与累计消费统计；订单接口只从 JWT / 游客 Cookie 解析身份，客户端无法查他人订单。</li>
+<li><strong>订单中心</strong>：「我的订单」按身份隔离展示历史预订，房源信息实时关联、支持分页与累计消费统计；订单接口只从 JWT 解析身份（后端兼容游客凭证），客户端无法查他人订单。</li>
 <li><strong>大模型智能客服</strong>：悬浮图标发起自然语言对话，客服通过只读工具查询实时房源与余量后给方案；会话按用户隔离、防 Prompt 注入、无密钥离线降级。</li>
 <li><strong>健壮性设计</strong>：预算区间校验、目的地硬约束、冷启动降级、得分裁剪至百分制。</li>
 <li><strong>前后端分离架构</strong>：Nginx 前端 + FastAPI 后端 + PostgreSQL，Docker Compose 一键编排；<code>config.js</code> 动态注入 API 基址，CORS 可配置。</li>

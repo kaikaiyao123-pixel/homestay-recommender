@@ -180,3 +180,20 @@ def test_orders_center_ui_present():
     assert "/api/orders/stats?client_id=" in html, "订单统计请求缺少 client_id"
     orders_call = html[html.index("/api/orders?limit="):html.index("/api/orders?limit=") + 160]
     assert "encodeURIComponent(getClientId())" in orders_call, "订单列表请求缺少 client_id"
+
+
+def test_forced_login_guard():
+    """强制登录：未登录跳转登录页、401 清理凭证并跳转、不再有游客模式。"""
+    html = INDEX.read_text(encoding="utf-8")
+    assert "游客模式" not in html, "已取消游客模式，主页不应再出现「游客模式」文案"
+    assert "ensureVisitor" not in html and "'/api/visitor'" not in html, \
+        "已取消游客模式，主页不应再自动申请游客凭证"
+    assert "function goLogin" in html, "缺少统一跳转登录页的函数"
+    assert "login.html?mode=login&next=" in html, "未登录应跳转登录页并携带回跳地址"
+    assert "resp.status === 401" in html, "接口返回 401 时应清理 token 并跳转登录页"
+    # 启动时未登录直接跳转，不再以游客身份加载数据
+    assert "if (!getToken()) { goLogin(); return; }" in html, \
+        "bootstrap 应在无 token 时直接跳转登录页"
+    # 退出后也应跳转登录页，不再停留为游客
+    logout = html[html.index("logout-btn').addEventListener"):]
+    assert "goLogin()" in logout[:400], "退出登录后应跳转登录页"

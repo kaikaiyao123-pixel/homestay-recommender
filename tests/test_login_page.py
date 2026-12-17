@@ -53,11 +53,12 @@ def test_dual_mode_tabs():
     assert "param('mode')" in html, "应根据 URL 参数初始化登录/注册模式"
 
 
-def test_token_and_visitor_credential():
-    """成功后写 token、清理旧会话，并在进入时建立游客凭证。"""
+def test_token_persistence_and_no_visitor_issue():
+    """成功后写 token、清理旧会话；已取消游客模式，前端不再自动签发游客凭证。"""
     html = LOGIN.read_text(encoding="utf-8")
     assert "homestay_token" in html, "缺少 token 持久化键"
-    assert "ensureVisitor" in html and "'/api/visitor'" in html, "应先建立游客凭证以便迁移"
+    assert "ensureVisitor" not in html and "'/api/visitor'" not in html, \
+        "已取消游客模式，登录页不应再自动申请游客凭证"
     assert "homestay_chat_session" in html and "removeItem" in html, \
         "身份切换后应清理旧客服会话"
 

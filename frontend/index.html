@@ -118,7 +118,7 @@ button.submit.ai:hover { background: #6d28d9; }
 <body>
 <header>
   <div class="auth-bar" id="auth-bar">
-    <span id="auth-status" class="auth-status">游客模式</span>
+    <span id="auth-status" class="auth-status">未登录</span>
     <button type="button" class="auth-btn ghost" id="orders-open">我的订单</button>
     <a href="login.html?mode=login" class="auth-btn" id="login-open">登录</a>
     <a href="login.html?mode=register" class="auth-btn ghost" id="register-open">注册</a>
@@ -208,8 +208,15 @@ button.submit.ai:hover { background: #6d28d9; }
 // API 基址：默认空串（同源，兼容单端口本地启动）；前后端分离时由 config.js 覆盖为后端地址。
 // 通过包裹原生 fetch 自动为 /api/ 相对路径加前缀，所有业务调用无需改动。
 const API_BASE = (typeof window.__API_BASE__ === 'string' ? window.__API_BASE__ : '').replace(/\/$/, '');
-// 统一包裹 fetch：跨域时自动加 API 基址，并携带凭证（HttpOnly 游客 Cookie）。
-// credentials:'include' 让浏览器在前后端分离部署时也能发送服务端签发的身份 Cookie。
+// 统一包裹 fetch：跨域时自动加 API 基址，并携带凭证（Authorization / Cookie）。
+// 强制登录：任一接口返回 401（未登录或凭证失效）立即清理 token 并跳转登录页。
+let redirectingToLogin = false;
+function goLogin() {
+  if (redirectingToLogin) return;
+  redirectingToLogin = true;
+  var next = encodeURIComponent(window.location.pathname + window.location.search);
+  window.location.replace('login.html?mode=login&next=' + next);
+}
 const _nativeFetch = window.fetch.bind(window);
 window.fetch = async function (input, init) {
   if (typeof input === 'string' && input.indexOf('/api/') === 0) {
@@ -218,6 +225,10 @@ window.fetch = async function (input, init) {
   init = init || {};
   init.credentials = 'include';
   const resp = await _nativeFetch(input, init);
+  if (resp.status === 401) {
+    window.localStorage.removeItem('homestay_token');
+    goLogin();
+  }
   // 覆盖 json()：后端不可达/静态预览返回非 JSON 时，给出可读提示，
   // 而不是抛 "Unexpected end of JSON input" 这种原生晦涩错误。
   const nativeJson = resp.json.bind(resp);
@@ -270,18 +281,8 @@ function getClientId() {
   return id;
 }
 
-// 启动时向服务端申请签名游客凭证（HttpOnly Cookie 由浏览器自动保存，
-// JS 无法读取/伪造）。响应里的 client_id 仅用于兼容旧请求体的 client_id 字段，
-// 真正的身份以服务端 Cookie/JWT 为准。
-async function ensureVisitor() {
-  try {
-    const resp = await fetch('/api/visitor');
-    if (!resp.ok) return;
-    const data = await resp.json();
-    if (data.client_id) window.localStorage.setItem('homestay_client_id', data.client_id);
-  } catch (e) { /* 离线时沿用本地 client_id */ }
-}
-
+// 已取消游客身份：未登录不再自动申请游客凭证，必须登录后使用全部功能。
+// getClientId 仅作为请求体兼容字段保留，真实身份由服务端从 JWT 解析。
 function getToken() {
   return window.localStorage.getItem('homestay_token') || '';
 }
@@ -302,7 +303,7 @@ function authHeaders() {
 
 function updateAuthBar() {
   const loggedIn = !!getToken();
-  document.getElementById('auth-status').textContent = loggedIn ? '已登录' : '游客模式';
+  document.getElementById('auth-status').textContent = loggedIn ? '已登录' : '未登录';
   document.getElementById('login-open').hidden = loggedIn;
   document.getElementById('register-open').hidden = loggedIn;
   document.getElementById('logout-btn').hidden = !loggedIn;
@@ -626,11 +627,11 @@ document.getElementById('modal-close').addEventListener('click', function () {
 });
 
 // 登录/注册已迁移到独立页面 login.html（顶部按钮为跳转链接）。
-// 退出后由本页重新加载访客身份的反馈；登录成功跳回本页时 bootstrap 会重载登录身份数据。
+// 强制登录：退出后清理本地凭证并跳转登录页，不再以游客身份停留。
 document.getElementById('logout-btn').addEventListener('click', function () {
   setToken('');
   userFeedback = {};
-  loadUserFeedback().then(function (map) { userFeedback = map; });
+  goLogin();
 });
 
 // ---------------- 智能客服 ----------------
@@ -722,8 +723,13 @@ document.getElementById('orders-next').addEventListener('click', function () {
 });
 
 async function bootstrap() {
-  await ensureVisitor();       // 先建立服务端游客凭证，再加载依赖身份的数据
+  // 强制登录：未登录直接跳转登录页，登录成功后回跳本页
+  if (!getToken()) { goLogin(); return; }
   updateAuthBar();
+  try {
+    const me = await fetch('/api/me', { headers: authHeaders() });
+    if (!me.ok) return;  // 401 已由 fetch 包装清理 token 并跳转登录页
+  } catch (e) { /* 后端不可达时仍尝试加载，由页面给出可读提示 */ }
   loadOptions();
   restoreChatHistory();
 }

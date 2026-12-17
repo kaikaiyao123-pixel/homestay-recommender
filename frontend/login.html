@@ -114,15 +114,8 @@ function getClientId() {
   return id;
 }
 
-// 与主页一致：登录前先建立服务端游客凭证，便于注册/登录后迁移游客期反馈。
-async function ensureVisitor() {
-  try {
-    const resp = await fetch('/api/visitor');
-    if (!resp.ok) return;
-    const data = await resp.json();
-    if (data.client_id) window.localStorage.setItem('homestay_client_id', data.client_id);
-  } catch (e) { /* 离线时沿用本地 client_id */ }
-}
+// 已取消游客身份：登录页不再自动申请游客凭证，必须登录/注册后才能使用。
+// getClientId 仅作为请求体兼容字段保留，真实身份由服务端从 JWT 解析。
 
 let authMode = 'login';
 function setMode(mode) {
@@ -183,7 +176,6 @@ document.getElementById('tab-login').addEventListener('click', function () { set
 document.getElementById('tab-register').addEventListener('click', function () { setMode('register'); });
 
 setMode(param('mode') === 'register' ? 'register' : 'login');
-ensureVisitor();
 </script>
 </body>
 </html>

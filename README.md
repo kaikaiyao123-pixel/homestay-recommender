@@ -131,6 +131,10 @@ export LLM_MODEL="deepseek-chat"
 
 未配置密钥时，自动改用确定性启发式策略驱动**同一套循环**（`mode=heuristic`），离线也能完整演示工具调用与轨迹。模型输出非法 JSON、工具名不存在或调用异常时安全降级到规则推荐（`mode=fallback`），接口始终返回 200。模型给出的房源 id 会做存在性校验，编造的 id 不会进入结果。循环轮数有硬上限，不会失控。
 
+Docker Compose 部署时，backend 服务会从 `.env` 读取上述四个 `LLM_*` 变量并注入容器（`docker-compose.yml` 已配置），因此容器内同样能真实调用大模型。密钥只存在本地 `.env`（已被 git 忽略），不会进入镜像或作品集。
+
+**实测记录**：配置 OpenAI-compatible 中转端点后，`POST /api/recommend-agent` 返回 `mode=llm`、`llm_used=true`、`fallback=false`，`agent_trace` 含完整的「思考 → `search_listings` 工具调用 → 观察 → 最终排序理由」多轮轨迹；智能客服 `POST /api/chat` 同样返回 `mode=llm`、`tools_used=['search_listings']`，能结合实时房源数据生成中文推荐。整条链路使用真实大模型输出，非模板拼装。
+
 ## 推荐算法
 
 总分 100，由五个维度加权组成：

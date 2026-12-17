@@ -41,7 +41,7 @@
 - 前端：原生 HTML/CSS/JS 单页（零构建；除地图按需加载腾讯官方 SDK 外无外部依赖），`config.js` 注入 API 基址、地图 Key 与 WebSocket 地址
 - 认证：JWT（HS256）+ pbkdf2_hmac 加盐哈希（200000 轮）+ 恒定时间比较
 - 编排：Docker Compose 一键拉起 db + backend + frontend
-- 测试：pytest + FastAPI TestClient（338 项，含即时通讯票据/实时帧/限流自检、CI 配置自检、鉴权越权矩阵、生产密钥强制、独立登录页自检、收银台自检、支付幂等与回调验签、地图找房与合规自检、JSON 解析容错、订单列表闭环、Docker 前端页面完整性）
+- 测试：pytest + FastAPI TestClient（362 项，含即时通讯票据/实时帧/限流自检、CI 配置自检、鉴权越权矩阵、生产密钥强制、独立登录页自检、收银台自检、支付幂等与回调验签、地图找房与合规自检、JSON 解析容错、订单列表闭环、Docker 前端页面完整性、多端契约一致性与反向注入自检）
 - CI：GitHub Actions，push/PR 时在 Python 3.11/3.12/3.13 三个版本自动跑测试
 
 ## 启动
@@ -89,7 +89,7 @@ http://localhost:8000
 pytest tests/ -q
 ```
 
-当前共 338 项测试，覆盖数据模型、推荐算法、API 接口、用户隔离、反馈幂等性、输入校验、冷启动降级、JWT 认证、鉴权防串号（越权矩阵）、生产密钥强制、游客迁移、模型层、大模型客户端、Agent Loop、库存并发预订、智能客服、PostgreSQL 时间戳迁移、多日预订与按夜库存、并发抢房与整单回滚、幂等重放、取消回补、入住/退房状态机、逾期未入住、订单越权隔离、旧数据迁移、在线支付（下单锁库存、Mock 支付成功/失败/重试、支付幂等、回调验签与金额校验、超时释放、待支付取消、已支付退款、支付与取消并发竞态、支付越权隔离）、地图找房（GCJ-02 坐标合法性、视野/标签/价格过滤、按日期余量、参数校验）、房源图片（纯标准库校验 JPG/PNG/WebP 魔数与尺寸、批量上传、管理员越权矩阵、封面唯一、排序/删除同步删文件、静态托管 nosniff）、运营后台（角色矩阵、停用用户 token 失效、审计日志、房源覆盖层与下架兼容、库存容量边界、管理员代办与强制退款幂等、指标与财务对账、趋势按北京时间分组、设置白名单与运行时生效）、即时通讯（一次性票据/过期与伪造拒绝、Origin 白名单、双连接实时收发、消息幂等与增量补齐、内容与限流、越权串号、已读未读、viewer 只读与接单关闭审计、AI 客服隔离）、管理后台多视图自检与反向注入、前端自检、强制登录自检、独立登录页自检、收银台自检、地图 UI 与合规自检、JSON 解析容错、订单列表闭环、CI 配置自检、Docker 前端页面完整性、作品集交付物自检。
+当前共 362 项测试，覆盖数据模型、推荐算法、API 接口、用户隔离、反馈幂等性、输入校验、冷启动降级、JWT 认证、鉴权防串号（越权矩阵）、生产密钥强制、游客迁移、模型层、大模型客户端、Agent Loop、库存并发预订、智能客服、PostgreSQL 时间戳迁移、多日预订与按夜库存、并发抢房与整单回滚、幂等重放、取消回补、入住/退房状态机、逾期未入住、订单越权隔离、旧数据迁移、在线支付（下单锁库存、Mock 支付成功/失败/重试、支付幂等、回调验签与金额校验、超时释放、待支付取消、已支付退款、支付与取消并发竞态、支付越权隔离）、地图找房（GCJ-02 坐标合法性、视野/标签/价格过滤、按日期余量、参数校验）、房源图片（纯标准库校验 JPG/PNG/WebP 魔数与尺寸、批量上传、管理员越权矩阵、封面唯一、排序/删除同步删文件、静态托管 nosniff）、运营后台（角色矩阵、停用用户 token 失效、审计日志、房源覆盖层与下架兼容、库存容量边界、管理员代办与强制退款幂等、指标与财务对账、趋势按北京时间分组、设置白名单与运行时生效）、即时通讯（一次性票据/过期与伪造拒绝、Origin 白名单、双连接实时收发、消息幂等与增量补齐、内容与限流、越权串号、已读未读、viewer 只读与接单关闭审计、AI 客服隔离）、多端接入（Android/iOS 路径常量与服务端 OpenAPI 一致性、双端常量逐字对齐、IM 帧协议、Keystore/Keychain 凭证安全、深链语义、PWA 离线资源、Xcode 工程完整性及反向注入）、管理后台多视图自检与反向注入、前端自检、强制登录自检、独立登录页自检、收银台自检、地图 UI 与合规自检、JSON 解析容错、订单列表闭环、CI 配置自检、Docker 前端页面完整性、作品集交付物自检。
 
 ## API 一览
 
@@ -309,13 +309,25 @@ Docker Compose 部署时，backend 服务会从 `.env` 读取上述四个 `LLM_*
 - 冷启动降级：目的地无匹配房源时，返回不限目的地的热门房源（按评分降序），结果标记 `degraded=true` 并给出提示
 - 推荐理由：反馈相关理由优先展示，区分"跳过/不喜欢/收藏"文案
 
+## 多端原生接入（Android / iOS / PWA）
+
+`mobile/` 交付原生双端骨架 + PWA，三端复用同一套后端 API 与 WebSocket 协议。地图、收银台、运营后台通过 WebView 复用现有 Web 页面，端上不重复造轮子。
+
+- **服务端适配**：`device_tokens` 表 + `/api/mobile/config`（只读启动配置，不泄露密钥）、`/api/mobile/device`（登记/解绑，需登录）；`X-Client-Type: android|ios` 头写入 IM 会话；Nginx `location /api/` 同源反代。
+- **契约先行**：`scripts/export_mobile_contract.py` 从 FastAPI app 导出 `mobile/contract/openapi.json`（64 路径）与 `im_frames.json`（WebSocket 帧协议）。双端 Path 常量与服务端逐字对齐，24 项自检含反向注入防漂移。
+- **Android**（Kotlin + Compose）：`Api.kt`（Bearer/401 清理）、`TokenStore.kt`（Keystore + EncryptedSharedPreferences）、`WsClient.kt`（一次性票据握手 + 帧 + 指数退避重连）、`DeepLinks.kt`、`WebViewScreen.kt`（JS 桥注入 token）、用户侧核心页 + 运营多视图。
+- **iOS**（Swift + SwiftUI）：同构的 `Api.swift` / `TokenStore.swift`（Keychain `WhenUnlockedThisDeviceOnly`）/ `WsClient.swift`（`URLSessionWebSocketTask`）/ `WKWebView` / 深链 / 用户侧页 + 完整运营多视图，`Homestay.xcodeproj` 可直接用 Xcode 打开。
+- **PWA**：`manifest.webmanifest` + `sw.js` + `icon.svg`，`index.html` 注册 SW 与「安装到桌面」按钮（仅 HTTPS/localhost）， Dockerfile/Nginx 已纳入。
+
+**交付口径**：当前环境无 Android SDK / Xcode，交源码 + 契约测试 + 静态自检；**编译与真机验收是前置条件**（需在装有 Android Studio / Xcode 的机器上构建并走登录→推荐→订单→支付→客服闭环）。详见 `mobile/README.md`。
+
 ## MVP 范围之外
 
-真实支付网关对接（当前为自建 Mock 收银台，已抽象 Provider 接口）、多端 App、向量检索 / RAG（当前为规则 + ItemCF + Agent 工具调用）。
+真实支付网关对接（当前为自建 Mock 收银台，已抽象 Provider 接口）、向量检索 / RAG（当前为规则 + ItemCF + Agent 工具调用）、原生端真机验收（源码与契约已就绪，待有 SDK 的环境构建）。
 
 ## 项目亮点（作品集）
 
-- **完整的工程闭环**：每个功能模块独立 commit + 配套测试，共 61 个 commit，338 项测试全绿
+- **完整的工程闭环**：每个功能模块独立 commit + 配套测试，共 61 个 commit，362 项测试全绿
 - **即时通讯闭环**：WebSocket 一次性票据握手 + Origin 白名单 + 心跳重连 + 幂等落库广播 + `after_id` 断线补齐，真人客服工作台与 AI 助手双 tab 并存
 - **支付闭环**：Mock 收银台 + 可插拔 Provider，覆盖下单锁库存、15 分钟超时释放、支付幂等、回调验签与金额校验、取消退款与支付/取消并发竞态
 - **地图找房**：腾讯地图 GL JS 合规接入 + GCJ-02 近似坐标 + 内联 SVG 价格气泡，按日期显示余量并支持标记直接预订，无 Key 自动降级列表视图

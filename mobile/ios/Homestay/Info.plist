@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+    <key>CFBundleDisplayName</key><string>民宿推荐</string>
+    <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+    <key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
+    <key>CFBundleShortVersionString</key><string>1.0.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>UILaunchScreen</key><dict/>
+    <key>UIApplicationSceneManifest</key>
+    <dict>
+        <key>UIApplicationSupportsMultipleScenes</key><false/>
+    </dict>
+
+    <!-- 原生 API/WebView 地址：可在构建时覆盖；默认 localhost 仅模拟器可用 -->
+    <key>API_BASE</key><string>http://localhost:8080</string>
+    <key>WEB_HOST</key><string>http://localhost:8080</string>
+
+    <!-- 允许模拟器明文 HTTP 访问本地后端；真机/生产请改用 HTTPS 并移除该配置 -->
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsArbitraryLoads</key><false/>
+        <key>NSAllowsLocalNetworking</key><true/>
+    </dict>
+
+    <!-- 深链：homestay://orders/{id}、pay/{no}、listing/{id} -->
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key><string>com.example.homestay</string>
+            <key>CFBundleURLSchemes</key>
+            <array><string>homestay</string></array>
+        </dict>
+    </array>
+</dict>
+</plist>

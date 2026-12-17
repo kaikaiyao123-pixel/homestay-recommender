@@ -4,6 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>民宿房源智能推荐</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#2563eb">
+<link rel="apple-touch-icon" href="/icon.svg">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%232563eb'/%3E%3Cpath d='M12 30 32 14l20 16v20a4 4 0 0 1-4 4H16a4 4 0 0 1-4-4z' fill='white'/%3E%3Cpath d='M26 54V38h12v16' fill='%232563eb'/%3E%3C/svg%3E">
 <style>
 :root {
@@ -183,6 +186,7 @@ button.submit.ai:hover { background: #6d28d9; }
     <a href="login.html?mode=register" class="auth-btn ghost" id="register-open">注册</a>
     <a href="admin.html" class="auth-btn ghost" id="admin-open" hidden>管理后台</a>
     <button type="button" class="auth-btn ghost" id="logout-btn" hidden>退出</button>
+    <button type="button" id="pwa-install" hidden onclick="promptInstall()">安装到桌面</button>
   </div>
   <h1>民宿房源智能推荐</h1>
   <p>告诉我们你的偏好，为你挑选合适的房源</p>
@@ -303,6 +307,27 @@ button.submit.ai:hover { background: #6d28d9; }
     </form>
   </div>
 </div>
+<script>
+// PWA：注册 Service Worker（仅 https/localhost 生效），提供离线页面与「安装到桌面」能力。
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('/sw.js').catch(function () { /* 不影响正常功能 */ });
+  });
+}
+let deferredInstallPrompt = null;
+window.addEventListener('beforeinstallprompt', function (e) {
+  e.preventDefault(); deferredInstallPrompt = e;
+  const btn = document.getElementById('pwa-install');
+  if (btn) btn.hidden = false;
+});
+function promptInstall() {
+  if (!deferredInstallPrompt) return;
+  deferredInstallPrompt.prompt();
+  deferredInstallPrompt = null;
+  const btn = document.getElementById('pwa-install');
+  if (btn) btn.hidden = true;
+}
+</script>
 <script src="/config.js"></script>
 <script>
 // API 基址：默认空串（同源，兼容单端口本地启动）；前后端分离时由 config.js 覆盖为后端地址。

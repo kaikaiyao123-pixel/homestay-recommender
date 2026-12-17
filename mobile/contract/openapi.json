@@ -1,0 +1,4839 @@
+{
+  "components": {
+    "schemas": {
+      "AgentRecommendation": {
+        "description": "Agent 推荐响应：在规则推荐结果上附加可审计的决策轨迹。",
+        "properties": {
+          "agent_trace": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Agent Trace",
+            "type": "array"
+          },
+          "fallback": {
+            "title": "Fallback",
+            "type": "boolean"
+          },
+          "llm_used": {
+            "title": "Llm Used",
+            "type": "boolean"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "recommendations": {
+            "items": {
+              "$ref": "#/components/schemas/Recommendation"
+            },
+            "title": "Recommendations",
+            "type": "array"
+          },
+          "rounds": {
+            "title": "Rounds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "recommendations",
+          "agent_trace",
+          "llm_used",
+          "mode",
+          "model",
+          "rounds",
+          "fallback"
+        ],
+        "title": "AgentRecommendation",
+        "type": "object"
+      },
+      "BookingRequest": {
+        "properties": {
+          "check_in": {
+            "description": "入住日期 YYYY-MM-DD",
+            "format": "date",
+            "title": "Check In",
+            "type": "string"
+          },
+          "check_out": {
+            "description": "离店日期 YYYY-MM-DD（不占当晚）",
+            "format": "date",
+            "title": "Check Out",
+            "type": "string"
+          },
+          "client_id": {
+            "default": "anonymous",
+            "description": "兼容标识，登录后由 token 决定",
+            "title": "Client Id",
+            "type": "string"
+          },
+          "guests": {
+            "default": 1,
+            "description": "入住人数",
+            "maximum": 50.0,
+            "minimum": 1.0,
+            "title": "Guests",
+            "type": "integer"
+          },
+          "idempotency_key": {
+            "default": "",
+            "description": "幂等键，重复提交返回同一订单",
+            "maxLength": 100,
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "listing_id": {
+            "description": "要预订的房源 id",
+            "exclusiveMinimum": 0.0,
+            "title": "Listing Id",
+            "type": "integer"
+          },
+          "rooms": {
+            "default": 1,
+            "description": "间数",
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Rooms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "listing_id",
+          "check_in",
+          "check_out"
+        ],
+        "title": "BookingRequest",
+        "type": "object"
+      },
+      "BookingResponse": {
+        "properties": {
+          "check_in": {
+            "title": "Check In",
+            "type": "string"
+          },
+          "check_out": {
+            "title": "Check Out",
+            "type": "string"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "guests": {
+            "title": "Guests",
+            "type": "integer"
+          },
+          "hold_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hold Expires At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "listing_id": {
+            "title": "Listing Id",
+            "type": "integer"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "nights": {
+            "title": "Nights",
+            "type": "integer"
+          },
+          "pay_url": {
+            "default": "",
+            "title": "Pay Url",
+            "type": "string"
+          },
+          "payment_amount": {
+            "default": 0,
+            "title": "Payment Amount",
+            "type": "integer"
+          },
+          "payment_no": {
+            "default": "",
+            "title": "Payment No",
+            "type": "string"
+          },
+          "remaining_rooms": {
+            "title": "Remaining Rooms",
+            "type": "integer"
+          },
+          "rooms": {
+            "title": "Rooms",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "total_price": {
+            "title": "Total Price",
+            "type": "integer"
+          },
+          "unit_price": {
+            "title": "Unit Price",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "id",
+          "code",
+          "listing_id",
+          "check_in",
+          "check_out",
+          "nights",
+          "rooms",
+          "guests",
+          "unit_price",
+          "total_price",
+          "remaining_rooms",
+          "message",
+          "client_id"
+        ],
+        "title": "BookingResponse",
+        "type": "object"
+      },
+      "CancelRequest": {
+        "properties": {
+          "reason": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "title": "CancelRequest",
+        "type": "object"
+      },
+      "ChatRequest": {
+        "properties": {
+          "client_id": {
+            "default": "anonymous",
+            "description": "游客标识，登录后由 token 决定",
+            "title": "Client Id",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "session_id": {
+            "default": "",
+            "description": "留空则新建会话",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "ChatRequest",
+        "type": "object"
+      },
+      "ChatResponse": {
+        "properties": {
+          "fallback": {
+            "title": "Fallback",
+            "type": "boolean"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "reply": {
+            "title": "Reply",
+            "type": "string"
+          },
+          "session_id": {
+            "default": "",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "tools_used": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tools Used",
+            "type": "array"
+          }
+        },
+        "required": [
+          "reply",
+          "mode",
+          "tools_used",
+          "fallback"
+        ],
+        "title": "ChatResponse",
+        "type": "object"
+      },
+      "ConversationRequest": {
+        "properties": {
+          "content": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Content",
+            "type": "string"
+          }
+        },
+        "title": "ConversationRequest",
+        "type": "object"
+      },
+      "DeviceRegisterRequest": {
+        "properties": {
+          "app_version": {
+            "default": "",
+            "description": "客户端版本",
+            "maxLength": 40,
+            "title": "App Version",
+            "type": "string"
+          },
+          "platform": {
+            "description": "设备平台",
+            "pattern": "^(android|ios)$",
+            "title": "Platform",
+            "type": "string"
+          },
+          "token": {
+            "description": "推送凭证（本期只登记不下发）",
+            "maxLength": 512,
+            "minLength": 8,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform",
+          "token"
+        ],
+        "title": "DeviceRegisterRequest",
+        "type": "object"
+      },
+      "DeviceUnregisterRequest": {
+        "properties": {
+          "platform": {
+            "pattern": "^(android|ios)$",
+            "title": "Platform",
+            "type": "string"
+          },
+          "token": {
+            "maxLength": 512,
+            "minLength": 8,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform",
+          "token"
+        ],
+        "title": "DeviceUnregisterRequest",
+        "type": "object"
+      },
+      "Feedback": {
+        "description": "用户对推荐房源的行为反馈。",
+        "properties": {
+          "action": {
+            "description": "行为类型：favorite / skip / dislike",
+            "title": "Action",
+            "type": "string"
+          },
+          "client_id": {
+            "default": "anonymous",
+            "description": "用户标识，用于隔离不同用户的反馈",
+            "title": "Client Id",
+            "type": "string"
+          },
+          "listing_id": {
+            "title": "Listing Id",
+            "type": "integer"
+          },
+          "reason": {
+            "default": "",
+            "description": "不喜欢的原因（可选）",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "listing_id",
+          "action"
+        ],
+        "title": "Feedback",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "ImageOrderRequest": {
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "title": "ImageOrderRequest",
+        "type": "object"
+      },
+      "ImagePatchRequest": {
+        "properties": {
+          "is_cover": {
+            "default": false,
+            "title": "Is Cover",
+            "type": "boolean"
+          }
+        },
+        "title": "ImagePatchRequest",
+        "type": "object"
+      },
+      "InventoryPutRequest": {
+        "properties": {
+          "date_from": {
+            "title": "Date From",
+            "type": "string"
+          },
+          "date_to": {
+            "title": "Date To",
+            "type": "string"
+          },
+          "total_rooms": {
+            "maximum": 50.0,
+            "minimum": 1.0,
+            "title": "Total Rooms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date_from",
+          "date_to",
+          "total_rooms"
+        ],
+        "title": "InventoryPutRequest",
+        "type": "object"
+      },
+      "Listing": {
+        "description": "民宿房源。",
+        "properties": {
+          "available_rooms": {
+            "default": 0,
+            "description": "剩余可订房间数",
+            "minimum": 0.0,
+            "title": "Available Rooms",
+            "type": "integer"
+          },
+          "bedrooms": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "Bedrooms",
+            "type": "integer"
+          },
+          "cover_url": {
+            "default": "",
+            "description": "封面图地址（/uploads/...），未上传时为空",
+            "title": "Cover Url",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "image_url": {
+            "default": "",
+            "title": "Image Url",
+            "type": "string"
+          },
+          "images": {
+            "description": "房源图片列表（详情接口返回）",
+            "items": {
+              "$ref": "#/components/schemas/ListingImage"
+            },
+            "title": "Images",
+            "type": "array"
+          },
+          "lat": {
+            "anyOf": [
+              {
+                "maximum": 90.0,
+                "minimum": -90.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "纬度（GCJ-02，近似值）",
+            "title": "Lat"
+          },
+          "lng": {
+            "anyOf": [
+              {
+                "maximum": 180.0,
+                "minimum": -180.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "经度（GCJ-02，近似值）",
+            "title": "Lng"
+          },
+          "location": {
+            "title": "Location",
+            "type": "string"
+          },
+          "max_guests": {
+            "default": 2,
+            "minimum": 1.0,
+            "title": "Max Guests",
+            "type": "integer"
+          },
+          "price_per_night": {
+            "description": "每晚价格（元）",
+            "exclusiveMinimum": 0.0,
+            "title": "Price Per Night",
+            "type": "integer"
+          },
+          "rating": {
+            "description": "评分 0-5",
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "title": "Rating",
+            "type": "number"
+          },
+          "tags": {
+            "description": "结构化风格标签",
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "location",
+          "price_per_night",
+          "rating"
+        ],
+        "title": "Listing",
+        "type": "object"
+      },
+      "ListingImage": {
+        "description": "房源上传图片（管理后台维护，前台只读）。",
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "上传时间",
+            "title": "Created At"
+          },
+          "height": {
+            "default": 0,
+            "description": "高（px）",
+            "minimum": 0.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "id": {
+            "description": "图片 id",
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_cover": {
+            "default": false,
+            "description": "是否封面",
+            "title": "Is Cover",
+            "type": "boolean"
+          },
+          "original_name": {
+            "default": "",
+            "description": "上传时的原始文件名（仅展示）",
+            "title": "Original Name",
+            "type": "string"
+          },
+          "size_bytes": {
+            "default": 0,
+            "description": "文件大小（字节）",
+            "minimum": 0.0,
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "sort_order": {
+            "default": 0,
+            "description": "展示顺序",
+            "title": "Sort Order",
+            "type": "integer"
+          },
+          "url": {
+            "description": "访问地址 /uploads/xxx",
+            "title": "Url",
+            "type": "string"
+          },
+          "width": {
+            "default": 0,
+            "description": "宽（px）",
+            "minimum": 0.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "url"
+        ],
+        "title": "ListingImage",
+        "type": "object"
+      },
+      "ListingPatchRequest": {
+        "properties": {
+          "bedrooms": {
+            "anyOf": [
+              {
+                "maximum": 20.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bedrooms"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "lat": {
+            "anyOf": [
+              {
+                "maximum": 90.0,
+                "minimum": -90.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lat"
+          },
+          "lng": {
+            "anyOf": [
+              {
+                "maximum": 180.0,
+                "minimum": -180.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lng"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location"
+          },
+          "max_guests": {
+            "anyOf": [
+              {
+                "maximum": 30.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Guests"
+          },
+          "price_per_night": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Per Night"
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "maximum": 5.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "ListingPatchRequest",
+        "type": "object"
+      },
+      "LoginRequest": {
+        "properties": {
+          "guest_client_id": {
+            "default": "",
+            "title": "Guest Client Id",
+            "type": "string"
+          },
+          "password": {
+            "title": "Password",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ],
+        "title": "LoginRequest",
+        "type": "object"
+      },
+      "MessageRequest": {
+        "properties": {
+          "client_msg_id": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Client Msg Id",
+            "type": "string"
+          },
+          "content": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "title": "MessageRequest",
+        "type": "object"
+      },
+      "NotifyRequest": {
+        "properties": {
+          "amount": {
+            "description": "网关通知金额（分）",
+            "minimum": 0.0,
+            "title": "Amount",
+            "type": "integer"
+          },
+          "payment_no": {
+            "title": "Payment No",
+            "type": "string"
+          },
+          "provider_trade_no": {
+            "default": "",
+            "title": "Provider Trade No",
+            "type": "string"
+          },
+          "sign": {
+            "default": "",
+            "title": "Sign",
+            "type": "string"
+          },
+          "status": {
+            "description": "paid / failed",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "payment_no",
+          "amount",
+          "status"
+        ],
+        "title": "NotifyRequest",
+        "type": "object"
+      },
+      "OrderActionRequest": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "OrderActionRequest",
+        "type": "object"
+      },
+      "OrderActionResponse": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "id",
+          "message"
+        ],
+        "title": "OrderActionResponse",
+        "type": "object"
+      },
+      "OrderDetailResponse": {
+        "description": "订单详情 + 状态时间线 + 支付事件时间线。",
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/OrderEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "order": {
+            "$ref": "#/components/schemas/OrderItem"
+          },
+          "payment_events": {
+            "items": {
+              "$ref": "#/components/schemas/PaymentEvent"
+            },
+            "title": "Payment Events",
+            "type": "array"
+          }
+        },
+        "required": [
+          "order"
+        ],
+        "title": "OrderDetailResponse",
+        "type": "object"
+      },
+      "OrderEvent": {
+        "description": "订单状态流转事件（时间线）。",
+        "properties": {
+          "actor": {
+            "default": "",
+            "title": "Actor",
+            "type": "string"
+          },
+          "created_at": {
+            "description": "事件时间",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "from_status": {
+            "default": "",
+            "title": "From Status",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "to_status": {
+            "default": "",
+            "title": "To Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "created_at"
+        ],
+        "title": "OrderEvent",
+        "type": "object"
+      },
+      "OrderItem": {
+        "description": "订单列表中的一条：预订信息 + 房源展示信息。",
+        "properties": {
+          "booked_at": {
+            "description": "预订时间（ISO 格式）",
+            "format": "date-time",
+            "title": "Booked At",
+            "type": "string"
+          },
+          "can_cancel": {
+            "default": false,
+            "description": "当前是否可取消",
+            "title": "Can Cancel",
+            "type": "boolean"
+          },
+          "can_check_in": {
+            "default": false,
+            "description": "当前是否可办理入住",
+            "title": "Can Check In",
+            "type": "boolean"
+          },
+          "can_check_out": {
+            "default": false,
+            "description": "当前是否可办理退房",
+            "title": "Can Check Out",
+            "type": "boolean"
+          },
+          "can_pay": {
+            "default": false,
+            "description": "当前是否可支付",
+            "title": "Can Pay",
+            "type": "boolean"
+          },
+          "check_in": {
+            "default": "",
+            "description": "入住日期 YYYY-MM-DD",
+            "title": "Check In",
+            "type": "string"
+          },
+          "check_out": {
+            "default": "",
+            "description": "离店日期 YYYY-MM-DD（不占当晚）",
+            "title": "Check Out",
+            "type": "string"
+          },
+          "code": {
+            "default": "",
+            "description": "可读订单号",
+            "title": "Code",
+            "type": "string"
+          },
+          "cover_url": {
+            "default": "",
+            "description": "封面图地址（/uploads/...），未上传时为空",
+            "title": "Cover Url",
+            "type": "string"
+          },
+          "guests": {
+            "default": 1,
+            "description": "入住人数",
+            "minimum": 0.0,
+            "title": "Guests",
+            "type": "integer"
+          },
+          "hold_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "待支付订单库存保留截止时间",
+            "title": "Hold Expires At"
+          },
+          "id": {
+            "description": "订单号",
+            "title": "Id",
+            "type": "integer"
+          },
+          "listing_id": {
+            "description": "房源 id",
+            "title": "Listing Id",
+            "type": "integer"
+          },
+          "location": {
+            "description": "房源地点",
+            "title": "Location",
+            "type": "string"
+          },
+          "nights": {
+            "default": 0,
+            "description": "晚数",
+            "minimum": 0.0,
+            "title": "Nights",
+            "type": "integer"
+          },
+          "paid_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "支付成功时间",
+            "title": "Paid At"
+          },
+          "payment_amount": {
+            "default": 0,
+            "description": "支付金额（分）",
+            "minimum": 0.0,
+            "title": "Payment Amount",
+            "type": "integer"
+          },
+          "payment_no": {
+            "default": "",
+            "description": "关联支付单号",
+            "title": "Payment No",
+            "type": "string"
+          },
+          "payment_status": {
+            "default": "",
+            "description": "支付状态：pending/paid/failed/closed/refunded",
+            "title": "Payment Status",
+            "type": "string"
+          },
+          "price_per_night": {
+            "description": "房源当前每晚价格（元）",
+            "minimum": 0.0,
+            "title": "Price Per Night",
+            "type": "integer"
+          },
+          "rooms": {
+            "default": 1,
+            "description": "间数",
+            "minimum": 0.0,
+            "title": "Rooms",
+            "type": "integer"
+          },
+          "status": {
+            "default": "confirmed",
+            "description": "订单状态",
+            "title": "Status",
+            "type": "string"
+          },
+          "tags": {
+            "description": "房源标签，供前端选择插画",
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "title": {
+            "description": "房源标题",
+            "title": "Title",
+            "type": "string"
+          },
+          "total_price": {
+            "default": 0,
+            "description": "订单总价（元）",
+            "minimum": 0.0,
+            "title": "Total Price",
+            "type": "integer"
+          },
+          "unit_price": {
+            "default": 0,
+            "description": "下单时单价快照（元/晚）",
+            "minimum": 0.0,
+            "title": "Unit Price",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "listing_id",
+          "title",
+          "location",
+          "price_per_night",
+          "booked_at"
+        ],
+        "title": "OrderItem",
+        "type": "object"
+      },
+      "OrderListResponse": {
+        "description": "当前身份的订单列表（分页）。",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OrderItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "description": "每页条数",
+            "exclusiveMinimum": 0.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "description": "偏移量",
+            "minimum": 0.0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "description": "该身份的订单总数",
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "OrderListResponse",
+        "type": "object"
+      },
+      "OrderStatsResponse": {
+        "description": "当前身份的订单统计。",
+        "properties": {
+          "total_orders": {
+            "description": "累计预订间数",
+            "minimum": 0.0,
+            "title": "Total Orders",
+            "type": "integer"
+          },
+          "total_spent": {
+            "description": "累计消费（元，按每晚价格累加）",
+            "minimum": 0.0,
+            "title": "Total Spent",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_orders",
+          "total_spent"
+        ],
+        "title": "OrderStatsResponse",
+        "type": "object"
+      },
+      "PayRequest": {
+        "properties": {
+          "result": {
+            "default": "success",
+            "description": "模拟支付结果：success / fail",
+            "title": "Result",
+            "type": "string"
+          }
+        },
+        "title": "PayRequest",
+        "type": "object"
+      },
+      "PaymentEvent": {
+        "description": "支付事件（审计 / 收银台时间线）。",
+        "properties": {
+          "created_at": {
+            "description": "事件时间",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "payload": {
+            "default": "",
+            "title": "Payload",
+            "type": "string"
+          },
+          "type": {
+            "default": "",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "created_at"
+        ],
+        "title": "PaymentEvent",
+        "type": "object"
+      },
+      "PaymentResponse": {
+        "description": "支付单状态（收银台轮询 / 支付结果）。",
+        "properties": {
+          "amount": {
+            "description": "支付金额（分）",
+            "minimum": 0.0,
+            "title": "Amount",
+            "type": "integer"
+          },
+          "booking_id": {
+            "title": "Booking Id",
+            "type": "integer"
+          },
+          "booking_status": {
+            "default": "",
+            "title": "Booking Status",
+            "type": "string"
+          },
+          "booking_total_price": {
+            "default": 0,
+            "title": "Booking Total Price",
+            "type": "integer"
+          },
+          "check_in": {
+            "default": "",
+            "title": "Check In",
+            "type": "string"
+          },
+          "check_out": {
+            "default": "",
+            "title": "Check Out",
+            "type": "string"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "code": {
+            "default": "",
+            "title": "Code",
+            "type": "string"
+          },
+          "currency": {
+            "default": "CNY",
+            "title": "Currency",
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/PaymentEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "hold_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hold Expires At"
+          },
+          "message": {
+            "default": "",
+            "title": "Message",
+            "type": "string"
+          },
+          "method": {
+            "default": "",
+            "title": "Method",
+            "type": "string"
+          },
+          "nights": {
+            "default": 0,
+            "title": "Nights",
+            "type": "integer"
+          },
+          "paid_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid At"
+          },
+          "payment_no": {
+            "title": "Payment No",
+            "type": "string"
+          },
+          "provider": {
+            "default": "mock",
+            "title": "Provider",
+            "type": "string"
+          },
+          "provider_trade_no": {
+            "default": "",
+            "title": "Provider Trade No",
+            "type": "string"
+          },
+          "refunded_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refunded At"
+          },
+          "rooms": {
+            "default": 1,
+            "title": "Rooms",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "payment_no",
+          "booking_id",
+          "amount",
+          "status"
+        ],
+        "title": "PaymentResponse",
+        "type": "object"
+      },
+      "ReadRequest": {
+        "properties": {
+          "last_id": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Last Id",
+            "type": "integer"
+          }
+        },
+        "title": "ReadRequest",
+        "type": "object"
+      },
+      "RecommendRequest": {
+        "properties": {
+          "client_id": {
+            "default": "anonymous",
+            "description": "游客标识，登录后由 token 决定",
+            "title": "Client Id",
+            "type": "string"
+          },
+          "limit": {
+            "default": 10,
+            "maximum": 40.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "preference": {
+            "$ref": "#/components/schemas/UserPreference"
+          }
+        },
+        "required": [
+          "preference"
+        ],
+        "title": "RecommendRequest",
+        "type": "object"
+      },
+      "Recommendation": {
+        "description": "单条推荐结果。",
+        "properties": {
+          "breakdown": {
+            "$ref": "#/components/schemas/ScoreBreakdown"
+          },
+          "degraded": {
+            "default": false,
+            "title": "Degraded",
+            "type": "boolean"
+          },
+          "listing": {
+            "$ref": "#/components/schemas/Listing"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "listing",
+          "score",
+          "reasons",
+          "breakdown"
+        ],
+        "title": "Recommendation",
+        "type": "object"
+      },
+      "RegisterRequest": {
+        "properties": {
+          "guest_client_id": {
+            "default": "",
+            "description": "游客标识，用于迁移历史反馈",
+            "title": "Guest Client Id",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 128,
+            "minLength": 6,
+            "title": "Password",
+            "type": "string"
+          },
+          "username": {
+            "maxLength": 32,
+            "minLength": 3,
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ],
+        "title": "RegisterRequest",
+        "type": "object"
+      },
+      "ScoreBreakdown": {
+        "description": "各维度得分明细。",
+        "properties": {
+          "destination": {
+            "title": "Destination",
+            "type": "number"
+          },
+          "feedback": {
+            "default": 0.0,
+            "title": "Feedback",
+            "type": "number"
+          },
+          "guests": {
+            "title": "Guests",
+            "type": "number"
+          },
+          "price": {
+            "title": "Price",
+            "type": "number"
+          },
+          "rating": {
+            "title": "Rating",
+            "type": "number"
+          },
+          "tags": {
+            "title": "Tags",
+            "type": "number"
+          },
+          "total": {
+            "title": "Total",
+            "type": "number"
+          }
+        },
+        "required": [
+          "destination",
+          "tags",
+          "price",
+          "rating",
+          "guests",
+          "total"
+        ],
+        "title": "ScoreBreakdown",
+        "type": "object"
+      },
+      "SettingPatchRequest": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "title": "SettingPatchRequest",
+        "type": "object"
+      },
+      "TokenResponse": {
+        "properties": {
+          "access_token": {
+            "title": "Access Token",
+            "type": "string"
+          },
+          "is_admin": {
+            "default": false,
+            "title": "Is Admin",
+            "type": "boolean"
+          },
+          "migrated": {
+            "default": 0,
+            "title": "Migrated",
+            "type": "integer"
+          },
+          "role": {
+            "default": "user",
+            "title": "Role",
+            "type": "string"
+          },
+          "token_type": {
+            "default": "bearer",
+            "title": "Token Type",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "access_token",
+          "user_id"
+        ],
+        "title": "TokenResponse",
+        "type": "object"
+      },
+      "UserPatchRequest": {
+        "properties": {
+          "is_active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Active"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          }
+        },
+        "title": "UserPatchRequest",
+        "type": "object"
+      },
+      "UserPreference": {
+        "description": "用户找房偏好，作为推荐系统的输入。",
+        "properties": {
+          "budget_max": {
+            "default": 100000,
+            "minimum": 0.0,
+            "title": "Budget Max",
+            "type": "integer"
+          },
+          "budget_min": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Budget Min",
+            "type": "integer"
+          },
+          "destination": {
+            "default": "",
+            "description": "目的地，空串表示不限",
+            "title": "Destination",
+            "type": "string"
+          },
+          "guests": {
+            "default": 2,
+            "minimum": 1.0,
+            "title": "Guests",
+            "type": "integer"
+          },
+          "tags": {
+            "description": "用户偏好的风格标签",
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          }
+        },
+        "title": "UserPreference",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "民宿房源智能推荐系统",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/admin/alerts": {
+      "get": {
+        "description": "运营待办：超时、今日入住、待退房、售罄、异常支付。",
+        "operationId": "ops_alerts_api_admin_alerts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Ops Alerts"
+      }
+    },
+    "/api/admin/audit-log": {
+      "get": {
+        "operationId": "ops_audit_log_api_admin_audit_log_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Action",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "actor_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Actor Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ops Audit Log"
+      }
+    },
+    "/api/admin/chat/sessions": {
+      "get": {
+        "operationId": "ops_chat_sessions_api_admin_chat_sessions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ops Chat Sessions"
+      }
+    },
+    "/api/admin/chat/sessions/{session_id}/messages": {
+      "get": {
+        "operationId": "ops_chat_messages_api_admin_chat_sessions__session_id__messages_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ops Chat Messages"
+      }
+    },
+    "/api/admin/feedback": {
+      "get": {
+        "operationId": "ops_feedback_api_admin_feedback_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ops Feedback"
+      }
+    },
+    "/api/admin/finance/summary": {
+      "get": {
+        "operationId": "ops_finance_api_admin_finance_summary_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Ops Finance"
+      }
+    },
+    "/api/admin/im/conversations": {
+      "get": {
+        "operationId": "admin_conversations_api_admin_im_conversations_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Status",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "unread_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Unread Only",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Conversations"
+      }
+    },
+    "/api/admin/im/conversations/{conv_id}/assign": {
+      "post": {
+        "operationId": "admin_assign_api_admin_im_conversations__conv_id__assign_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conv_id",
+            "required": true,
+            "schema": {
+              "title": "Conv Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Assign"
+      }
+    },
+    "/api/admin/im/conversations/{conv_id}/close": {
+      "post": {
+        "operationId": "admin_close_api_admin_im_conversations__conv_id__close_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conv_id",
+            "required": true,
+            "schema": {
+              "title": "Conv Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Close"
+      }
+    },
+    "/api/admin/im/conversations/{conv_id}/message": {
+      "post": {
+        "description": "HTTP 回复兜底：WS 不可用时工作台仍可回复，走同一幂等落库与广播。",
+        "operationId": "admin_reply_api_admin_im_conversations__conv_id__message_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conv_id",
+            "required": true,
+            "schema": {
+              "title": "Conv Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Reply"
+      }
+    },
+    "/api/admin/im/conversations/{conv_id}/messages": {
+      "get": {
+        "operationId": "admin_messages_api_admin_im_conversations__conv_id__messages_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conv_id",
+            "required": true,
+            "schema": {
+              "title": "Conv Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after_id",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "After Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Messages"
+      }
+    },
+    "/api/admin/images/{image_id}": {
+      "delete": {
+        "description": "删除图片记录与磁盘文件；删除封面后自动顺延下一张。",
+        "operationId": "admin_delete_image_api_admin_images__image_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Delete Image"
+      },
+      "patch": {
+        "description": "设为封面（同房源其它图片自动取消封面）。",
+        "operationId": "admin_patch_image_api_admin_images__image_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImagePatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Patch Image"
+      }
+    },
+    "/api/admin/listings": {
+      "get": {
+        "description": "后台房源列表：含下架房源、图片数、封面、覆盖状态与今日余量。",
+        "operationId": "admin_listings_api_admin_listings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Admin Listings"
+      }
+    },
+    "/api/admin/listings/{listing_id}": {
+      "patch": {
+        "description": "编辑房源基础信息，写入覆盖表；旧订单仍用下单时的价格快照。",
+        "operationId": "ops_patch_listing_api_admin_listings__listing_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "listing_id",
+            "required": true,
+            "schema": {
+              "title": "Listing Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListingPatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ops Patch Listing"
+      }
+    },
+    "/api/admin/listings/{listing_id}/images": {
+      "get": {
+        "operationId": "admin_listing_images_api_admin_listings__listing_id__images_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "listing_id",
+            "required": true,
+            "schema": {
+              "title": "Listing Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Listing Images"
+      },
+      "post": {
+        "description": "一次上传多张图片：魔数+结构校验 → 服务端命名落盘 → 写库；失败不残留文件。",
+        "operationId": "admin_upload_images_api_admin_listings__listing_id__images_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "listing_id",
+            "required": true,
+            "schema": {
+              "title": "Listing Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Upload Images"
+      }
+    },
+    "/api/admin/listings/{listing_id}/images/order": {
+      "put": {
+        "operationId": "admin_reorder_images_api_admin_listings__listing_id__images_order_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "listing_id",
+            "required": true,
+            "schema": {
+              "title": "Listing Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImageOrderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Reorder Images"
+      }
+    },
+    "/api/admin/listings/{listing_id}/inventory": {
+      "get": {
+        "description": "按夜库存日历；缺省展示今天起 14 天。",
+        "operationId": "ops_inventory_api_admin_listings__listing_id__inventory_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "listing_id",
+            "required": true,
+            "schema": {
+              "title": "Listing Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_from",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Date From",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Date To",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ops Inventory"
+      },
+      "put": {
+        "description": "批量调整容量；低于已占用的值返回 409，避免破坏超卖保证。",
+        "operationId": "ops_update_inventory_api_admin_listings__listing_id__inventory_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "listing_id",
+            "required": true,
+            "schema": {
+              "title": "Listing Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InventoryPutRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ops Update Inventory"
+      }
+    },
+    "/api/admin/listings/{listing_id}/offline": {
+      "post": {
+        "operationId": "ops_listing_offline_api_admin_listings__listing_id__offline_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "listing_id",
+            "required": true,
+            "schema": {
+              "title": "Listing Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ops Listing Offline"
+      }
+    },
+    "/api/admin/listings/{listing_id}/online": {
+      "post": {
+        "operationId": "ops_listing_online_api_admin_listings__listing_id__online_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "listing_id",
+            "required": true,
+            "schema": {
+              "title": "Listing Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ops Listing Online"
+      }
+    },
+    "/api/admin/orders": {
+      "get": {
+        "description": "跨用户订单列表：状态/房源/用户名/订单号/日期/支付状态筛选 + 分页。",
+        "operationId": "ops_orders_api_admin_orders_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Status",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "listing_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Listing Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Keyword",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_from",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Date From",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Date To",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "payment_status",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Payment Status",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ops Orders"
+      }
+    },
+    "/api/admin/orders/{order_id}": {
+      "get": {
+        "description": "订单详情：时间线 + 支付事件 + 占用夜晚。",
+        "operationId": "ops_order_detail_api_admin_orders__order_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ops Order Detail"
+      }
+    },
+    "/api/admin/orders/{order_id}/action": {
+      "post": {
+        "description": "管理员代办：复用用户侧状态机与事务，事件记录真实操作人。",
+        "operationId": "ops_order_action_api_admin_orders__order_id__action_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderActionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ops Order Action"
+      }
+    },
+    "/api/admin/overview": {
+      "get": {
+        "description": "核心运营指标（与用户侧同一惰性状态扫描口径）。",
+        "operationId": "ops_overview_api_admin_overview_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Ops Overview"
+      }
+    },
+    "/api/admin/payments": {
+      "get": {
+        "operationId": "ops_payments_api_admin_payments_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Status",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Keyword",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ops Payments"
+      }
+    },
+    "/api/admin/settings": {
+      "get": {
+        "operationId": "ops_settings_api_admin_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Ops Settings"
+      },
+      "patch": {
+        "description": "运行时配置：只允许白名单 key，写入后立即覆盖内存常量。",
+        "operationId": "ops_patch_setting_api_admin_settings_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingPatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ops Patch Setting"
+      }
+    },
+    "/api/admin/trends": {
+      "get": {
+        "description": "每日趋势：新增订单 / 支付成功 / 取消 / 营收。",
+        "operationId": "ops_trends_api_admin_trends_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 14,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ops Trends"
+      }
+    },
+    "/api/admin/users": {
+      "get": {
+        "operationId": "ops_users_api_admin_users_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Keyword",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "role",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Role",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ops Users"
+      }
+    },
+    "/api/admin/users/{user_id}": {
+      "patch": {
+        "description": "改角色/启停；禁止停用自己、禁止降级或停用最后一个管理员。",
+        "operationId": "ops_patch_user_api_admin_users__user_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserPatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ops Patch User"
+      }
+    },
+    "/api/bookings": {
+      "post": {
+        "description": "多日预订：按夜原子扣减库存并创建待支付订单与支付单（超时未支付自动释放）。\n\n任一晚不足整单回滚并返回 409（含冲突日期）；响应带支付单号与收银台地址。",
+        "operationId": "post_booking_api_bookings_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BookingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Booking"
+      }
+    },
+    "/api/bookings/count": {
+      "get": {
+        "description": "预订流水条数（运营/验收用）。",
+        "operationId": "get_bookings_count_api_bookings_count_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "listing_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Listing Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Bookings Count"
+      }
+    },
+    "/api/chat": {
+      "post": {
+        "description": "智能客服：自然语言对话，客服可查房源/余量/反馈但不会替用户预订。",
+        "operationId": "post_chat_api_chat_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Chat"
+      }
+    },
+    "/api/chat/history": {
+      "get": {
+        "description": "读取指定会话的对话历史；必须属于当前用户。",
+        "operationId": "get_chat_history_api_chat_history_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "client_id",
+            "required": false,
+            "schema": {
+              "default": "anonymous",
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Chat History"
+      }
+    },
+    "/api/destinations": {
+      "get": {
+        "operationId": "get_destinations_api_destinations_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Destinations"
+      }
+    },
+    "/api/feedback": {
+      "get": {
+        "description": "查看当前身份的反馈；带 token 时以 token 为准。",
+        "operationId": "list_feedback_api_feedback_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "client_id",
+            "required": false,
+            "schema": {
+              "default": "anonymous",
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Feedback"
+                  },
+                  "title": "Response List Feedback Api Feedback Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Feedback"
+      },
+      "post": {
+        "description": "记录反馈；身份以 token 为准，未登录才用请求体 client_id。",
+        "operationId": "post_feedback_api_feedback_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Feedback"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Feedback"
+      }
+    },
+    "/api/health": {
+      "get": {
+        "operationId": "health_api_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health"
+      }
+    },
+    "/api/im/conversations": {
+      "get": {
+        "operationId": "get_conversations_api_im_conversations_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Conversations"
+      },
+      "post": {
+        "description": "固定会话：复用当前用户唯一会话；可带首条消息。",
+        "operationId": "post_conversation_api_im_conversations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ConversationRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Conversation"
+      }
+    },
+    "/api/im/conversations/{conv_id}/message": {
+      "post": {
+        "description": "HTTP 发送兜底：WS 断开时用户仍可发送，重连后 after_id 补齐不重复。",
+        "operationId": "user_reply_api_im_conversations__conv_id__message_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conv_id",
+            "required": true,
+            "schema": {
+              "title": "Conv Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "User Reply"
+      }
+    },
+    "/api/im/conversations/{conv_id}/messages": {
+      "get": {
+        "operationId": "get_messages_api_im_conversations__conv_id__messages_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conv_id",
+            "required": true,
+            "schema": {
+              "title": "Conv Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after_id",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "After Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Messages"
+      }
+    },
+    "/api/im/conversations/{conv_id}/read": {
+      "post": {
+        "operationId": "post_read_api_im_conversations__conv_id__read_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conv_id",
+            "required": true,
+            "schema": {
+              "title": "Conv Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ReadRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Read"
+      }
+    },
+    "/api/im/ticket": {
+      "post": {
+        "description": "用 JWT 换 60 秒一次性 WS 票据；票据绑定身份与允许加入的会话。",
+        "operationId": "post_ticket_api_im_ticket_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Post Ticket"
+      }
+    },
+    "/api/listings": {
+      "get": {
+        "description": "房源列表，可按目的地或标签筛选。",
+        "operationId": "list_listings_api_listings_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "destination",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Destination",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tag",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Tag",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Listing"
+                  },
+                  "title": "Response List Listings Api Listings Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Listings"
+      }
+    },
+    "/api/listings/{listing_id}": {
+      "get": {
+        "description": "房源详情。",
+        "operationId": "get_listing_api_listings__listing_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "listing_id",
+            "required": true,
+            "schema": {
+              "title": "Listing Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Listing"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Listing"
+      }
+    },
+    "/api/listings/{listing_id}/availability": {
+      "get": {
+        "description": "查询指定日期区间的可订性、最低余量与总价。",
+        "operationId": "get_listing_availability_api_listings__listing_id__availability_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "listing_id",
+            "required": true,
+            "schema": {
+              "title": "Listing Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "check_in",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Check In",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "check_out",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Check Out",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "rooms",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "title": "Rooms",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Listing Availability"
+      }
+    },
+    "/api/listings/{listing_id}/calendar": {
+      "get": {
+        "description": "按天返回房源容量与剩余（默认今天起 30 天），供前端日历禁用售罄日期。",
+        "operationId": "get_listing_calendar_api_listings__listing_id__calendar_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "listing_id",
+            "required": true,
+            "schema": {
+              "title": "Listing Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Listing Calendar"
+      }
+    },
+    "/api/listings/{listing_id}/images": {
+      "get": {
+        "description": "公开只读：房源图片列表（按展示顺序，含封面标记）。",
+        "operationId": "get_listing_images_api_listings__listing_id__images_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "listing_id",
+            "required": true,
+            "schema": {
+              "title": "Listing Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Listing Images"
+      }
+    },
+    "/api/login": {
+      "post": {
+        "description": "校验密码、迁移游客反馈、签发 JWT；失败统一返回 401。",
+        "operationId": "login_api_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Login"
+      }
+    },
+    "/api/map/listings": {
+      "get": {
+        "description": "地图找房：返回带 GCJ-02 坐标的房源标记，支持视野/目的地/标签/价格/日期余量过滤。\n\nbounds 格式为 ``min_lat,max_lat,min_lng,max_lng``；tags 为逗号分隔且需全部命中；\n未传日期时按「今天→明天」计算余量，与下单默认口径一致。",
+        "operationId": "map_listings_api_map_listings_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "destination",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Destination",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tags",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Tags",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "price_min",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Price Min"
+            }
+          },
+          {
+            "in": "query",
+            "name": "price_max",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Price Max"
+            }
+          },
+          {
+            "in": "query",
+            "name": "bounds",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Bounds",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "check_in",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Check In"
+            }
+          },
+          {
+            "in": "query",
+            "name": "check_out",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Check Out"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Map Listings"
+      }
+    },
+    "/api/me": {
+      "get": {
+        "description": "返回当前凭证对应的登录身份（前端恢复登录态用）。游客凭证不算登录。",
+        "operationId": "me_api_me_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Me"
+      }
+    },
+    "/api/mobile/config": {
+      "get": {
+        "description": "原生端启动配置：只读、可匿名；地图与收银台由 WebView 复用现有页面。\n\n不泄露任何密钥；仅返回 Key 是否已配置的状态位。",
+        "operationId": "mobile_config_api_mobile_config_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Mobile Config"
+      }
+    },
+    "/api/mobile/device": {
+      "delete": {
+        "description": "解绑设备 token（幂等）；需登录。",
+        "operationId": "mobile_device_unregister_api_mobile_device_delete",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceUnregisterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mobile Device Unregister"
+      },
+      "post": {
+        "description": "登记设备推送 token；需登录，token 与本人身份绑定。",
+        "operationId": "mobile_device_register_api_mobile_device_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceRegisterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mobile Device Register"
+      }
+    },
+    "/api/orders": {
+      "get": {
+        "description": "当前身份的订单列表：分页、按时间倒序，只返回本人订单。\n\n身份解析与预订接口（POST /api/bookings）保持同一条链路：JWT > 游客 Cookie >\nlegacy client_id。多带一个可选 client_id 入参，是为了让\"游客凭证尚未建立\"\n的场景也能读到刚刚预订的订单（预订写入用的就是同一个 client_id）。\n防串号不受影响：parse_identity 会拒绝自报 u_/v_ 前缀，且 JWT/Cookie 一旦存在\n就优先于该入参，无法靠传他人 id 查单。",
+        "operationId": "get_orders_api_orders_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Status",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "client_id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Orders"
+      }
+    },
+    "/api/orders/stats": {
+      "get": {
+        "description": "当前身份的订单统计：有效订单数与累计消费（取消与待支付订单不计入）。",
+        "operationId": "get_order_stats_api_orders_stats_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "client_id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderStatsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Order Stats"
+      }
+    },
+    "/api/orders/{order_id}": {
+      "get": {
+        "description": "订单详情 + 状态时间线 + 支付事件；非本人返回 404。",
+        "operationId": "get_order_api_orders__order_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "client_id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderDetailResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Order"
+      }
+    },
+    "/api/orders/{order_id}/cancel": {
+      "post": {
+        "description": "取消订单：仅订单本人；待支付直接关闭释放库存，已支付入住日前取消全额退款。",
+        "operationId": "post_cancel_api_orders__order_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "client_id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/CancelRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderActionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Cancel"
+      }
+    },
+    "/api/orders/{order_id}/check-in": {
+      "post": {
+        "description": "办理入住：仅订单本人，入住日当天至离店日前。",
+        "operationId": "post_check_in_api_orders__order_id__check_in_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "client_id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderActionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Check In"
+      }
+    },
+    "/api/orders/{order_id}/check-out": {
+      "post": {
+        "description": "办理退房：仅订单本人，已入住状态；支持提前退房并释放剩余夜库存。",
+        "operationId": "post_check_out_api_orders__order_id__check_out_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "client_id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderActionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Check Out"
+      }
+    },
+    "/api/payments/notify/{provider}": {
+      "post": {
+        "description": "支付网关异步回调入口：验签 -> 校验金额 -> 幂等应用结果；无需 JWT。\n\n真实网关接入后由网关服务端调用；Mock 网关用 HMAC-SHA256 签名模拟验签。",
+        "operationId": "post_payment_notify_api_payments_notify__provider__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Payment Notify"
+      }
+    },
+    "/api/payments/{payment_no}": {
+      "get": {
+        "description": "查询支付单状态（收银台轮询）；仅本人，非本人返回 404。",
+        "operationId": "get_payment_status_api_payments__payment_no__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_no",
+            "required": true,
+            "schema": {
+              "title": "Payment No",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "client_id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Payment Status"
+      }
+    },
+    "/api/payments/{payment_no}/pay": {
+      "post": {
+        "description": "自建模拟收银台确认支付：仅 PAYMENT_PROVIDER=mock 时可用，仅支付单本人。\n\nresult=success 将支付单置 paid 并把订单从 pending_payment 置 confirmed（幂等）；\nresult=fail 将支付单置 failed，订单仍待支付可重试。",
+        "operationId": "post_mock_pay_api_payments__payment_no__pay_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_no",
+            "required": true,
+            "schema": {
+              "title": "Payment No",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "client_id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PayRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Mock Pay"
+      }
+    },
+    "/api/recommend": {
+      "post": {
+        "description": "根据偏好返回推荐，仅叠加当前身份的历史反馈。\n\n带有效 token 时身份由 token 决定（请求体 client_id 被忽略）；\n不带 token 时回退游客标识，保持向后兼容。",
+        "operationId": "post_recommend_api_recommend_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecommendRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Recommendation"
+                  },
+                  "title": "Response Post Recommend Api Recommend Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Recommend"
+      }
+    },
+    "/api/recommend-agent": {
+      "post": {
+        "description": "大模型 Agent loop 推荐：思考→工具→观察→再决策，返回完整决策轨迹。\n\n未配置 LLM_API_KEY 时由启发式策略驱动同一循环（mode=heuristic）；\n模型调用或输出异常时安全降级到规则推荐（mode=fallback），不返回 500。",
+        "operationId": "post_recommend_agent_api_recommend_agent_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecommendRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRecommendation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Recommend Agent"
+      }
+    },
+    "/api/register": {
+      "post": {
+        "description": "注册并登录：创建用户、迁移游客反馈、签发 JWT。",
+        "operationId": "register_api_register_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Register"
+      }
+    },
+    "/api/tags": {
+      "get": {
+        "operationId": "get_tags_api_tags_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Tags"
+      }
+    },
+    "/api/visitor": {
+      "get": {
+        "description": "签发/复用服务端签名的游客凭证（HttpOnly Cookie）。\n\n前端首次加载调用一次，后续请求由浏览器自动携带 Cookie，\n客户端无法读取或伪造他人的 v_ 身份。",
+        "operationId": "get_visitor_api_visitor_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Visitor"
+      }
+    }
+  }
+}

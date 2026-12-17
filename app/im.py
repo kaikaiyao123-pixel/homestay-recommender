@@ -176,6 +176,9 @@ def _conversation_or_404(conv_id: str) -> dict:
 def post_ticket(request: Request, info: dict = _require_login):
     """用 JWT 换 60 秒一次性 WS 票据；票据绑定身份与允许加入的会话。"""
     payload = dict(info)
+    # 原生客户端无浏览器 Origin，用请求头标记来源以便审计区分（web 为默认）。
+    client_type = str(request.headers.get("X-Client-Type", "web")).strip().lower()
+    payload["client_type"] = client_type if client_type in ("web", "android", "ios") else "web"
     if info["is_agent"]:
         payload["conversation_id"] = ""
     else:

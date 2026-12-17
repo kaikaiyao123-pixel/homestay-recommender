@@ -1,0 +1,20 @@
+{
+  "name": "民宿房源智能推荐",
+  "short_name": "民宿推荐",
+  "description": "填写偏好，获得带理由的民宿推荐；支持多日预订、在线支付与在线客服。",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f5f7fa",
+  "theme_color": "#2563eb",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

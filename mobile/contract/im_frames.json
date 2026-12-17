@@ -1,0 +1,77 @@
+{
+  "auth": "POST /api/im/ticket with Authorization: Bearer <jwt> -> ticket(60s)",
+  "client_to_server": {
+    "ping": {},
+    "read": {
+      "conversation_id": "string",
+      "last_id": "int"
+    },
+    "send": {
+      "client_msg_id": "string",
+      "content": "string<=2000",
+      "conversation_id": "string"
+    },
+    "subscribe": {
+      "conversation_id": "string"
+    },
+    "typing": {
+      "conversation_id": "string"
+    }
+  },
+  "close_codes": {
+    "4401": "凭证失效",
+    "4403": "越权",
+    "4404": "会话不存在",
+    "4429": "限流"
+  },
+  "endpoint": "/api/im/ws?ticket=<one-shot>",
+  "im_message": {
+    "client_msg_id": "string",
+    "content": "string",
+    "conversation_id": "string",
+    "created_at": "int(ns)",
+    "id": "int",
+    "read_at": "int(ns)|null",
+    "sender_id": "string",
+    "sender_type": "user|agent|system"
+  },
+  "server_to_client": {
+    "ack": {
+      "client_msg_id": "string",
+      "created_at": "int",
+      "duplicate": "bool",
+      "id": "int"
+    },
+    "conversation": {
+      "conversation": "object"
+    },
+    "error": {
+      "code": "string",
+      "message": "string"
+    },
+    "hello": {
+      "conversation": "object|null",
+      "identity": "object"
+    },
+    "message": {
+      "message": "ImMessage"
+    },
+    "pong": {},
+    "presence": {
+      "agent_online": "bool"
+    },
+    "read": {
+      "conversation_id": "string",
+      "last_id": "int",
+      "reader": "user|agent"
+    },
+    "subscribed": {
+      "conversation_id": "string",
+      "messages": "ImMessage[]"
+    },
+    "typing": {
+      "conversation_id": "string",
+      "from": "user|agent"
+    }
+  }
+}

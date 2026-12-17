@@ -35,3 +35,6 @@ result.yaml
 
 # 房源上传图片（运行时生成，Docker 下为命名卷）
 uploads/
+
+# 一次性生成脚本/探针（源码已落到 mobile/，无需入库）
+data/_*.py

@@ -53,6 +53,7 @@ from app.database import (
     check_in_booking,
     check_out_booking,
     count_bookings,
+    count_device_tokens,
     count_listing_images,
     count_orders,
     create_booking,
@@ -83,12 +84,14 @@ from app.database import (
     write_audit_log,
     migrate_guest_feedback,
     record_payment_event,
+    register_device_token,
     reorder_listing_images,
     save_feedback,
     session_belongs_to,
     set_cover_image,
     today_local,
     try_book_room,
+    unregister_device_token,
     user_exists,
 )
 from app.models import (
@@ -881,6 +884,72 @@ def ops_audit_log(limit: int = 50, offset: int = 0, action: str = "",
         r["created_at_iso"] = _ops_iso(r.get("created_at"))
     return {"total": total, "limit": limit, "offset": offset, "items": rows}
 
+
+
+# ---------------------------------------------------------------- 移动端接入
+
+class DeviceRegisterRequest(BaseModel):
+    platform: str = Field(pattern="^(android|ios)$", description="设备平台")
+    token: str = Field(min_length=8, max_length=512, description="推送凭证（本期只登记不下发）")
+    app_version: str = Field(default="", max_length=40, description="客户端版本")
+
+
+class DeviceUnregisterRequest(BaseModel):
+    platform: str = Field(pattern="^(android|ios)$")
+    token: str = Field(min_length=8, max_length=512)
+
+
+@app.get("/api/mobile/config")
+def mobile_config():
+    """原生端启动配置：只读、可匿名；地图与收银台由 WebView 复用现有页面。
+
+    不泄露任何密钥；仅返回 Key 是否已配置的状态位。
+    """
+    return {
+        "server_version": "0.1.0",
+        "min_app_version": "1.0.0",
+        "api_base": "",                # 空串 = 同源 /api，由 Nginx 反代
+        "ws_base": "/api/im/ws",
+        "map_mode": "webview",         # 复用现有腾讯 GL JS 地图页
+        "pay_mode": "webview",         # 复用现有 Mock 收银台 pay.html
+        "im_mode": "native_ws",        # 原生 WebSocket + 一次性票据
+        "features": {
+            "recommend": True, "booking": True, "payment": True, "orders": True,
+            "opera_admin": True, "im": True, "map": True, "push": False,
+        },
+        "settings": {
+            "payment_provider": os.getenv("PAYMENT_PROVIDER", "mock").strip().lower() or "mock",
+            "payment_timeout_minutes": int(os.getenv("PAYMENT_TIMEOUT_MINUTES", "15") or 15),
+            "im_ticket_ttl_seconds": int(os.getenv("IM_TICKET_TTL_SECONDS", "60") or 60),
+            "im_rate_limit": int(os.getenv("IM_RATE_LIMIT", "10") or 10),
+        },
+        "status": {
+            "map_key_configured": bool(os.getenv("TMAP_KEY", "").strip()),
+            "device_tokens_registered": count_device_tokens(),
+        },
+    }
+
+
+@app.post("/api/mobile/device")
+def mobile_device_register(request: Request, payload: DeviceRegisterRequest):
+    """登记设备推送 token；需登录，token 与本人身份绑定。"""
+    identity = current_identity(request, "")
+    if not identity.authenticated or identity.user_id is None:
+        raise HTTPException(status_code=401, detail="请先登录")
+    try:
+        return register_device_token(identity.client_id, identity.user_id,
+                                     payload.platform, payload.token, payload.app_version)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@app.delete("/api/mobile/device")
+def mobile_device_unregister(request: Request, payload: DeviceUnregisterRequest):
+    """解绑设备 token（幂等）；需登录。"""
+    identity = current_identity(request, "")
+    if not identity.authenticated or identity.user_id is None:
+        raise HTTPException(status_code=401, detail="请先登录")
+    return unregister_device_token(payload.platform, payload.token)
 
 
 @app.get("/api/tags")

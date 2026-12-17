@@ -524,6 +524,21 @@ def init_db() -> None:
                 consumed INTEGER NOT NULL DEFAULT 0
             )
         """)
+        # 移动端：设备推送凭证登记（先只登记不下发；平台为 android/ios）
+        _exec(conn, """
+            CREATE TABLE IF NOT EXISTS device_tokens (
+                id {integer_primary_key},
+                user_id INTEGER NOT NULL,
+                client_id TEXT NOT NULL,
+                platform TEXT NOT NULL,
+                token TEXT NOT NULL,
+                app_version TEXT NOT NULL DEFAULT '',
+                created_at BIGINT NOT NULL DEFAULT 0,
+                updated_at BIGINT NOT NULL DEFAULT 0
+            )
+        """.format(integer_primary_key=integer_primary_key))
+        _exec(conn, "CREATE UNIQUE INDEX IF NOT EXISTS idx_device_token ON device_tokens(platform, token)")
+        _exec(conn, "CREATE INDEX IF NOT EXISTS idx_device_user ON device_tokens(user_id)")
         _backfill_legacy_bookings(conn)
         _exec(conn, "CREATE UNIQUE INDEX IF NOT EXISTS idx_bookings_code ON bookings(code)")
         _exec(conn, "CREATE UNIQUE INDEX IF NOT EXISTS idx_bookings_idem ON bookings(client_id, idempotency_key)")
@@ -2658,3 +2673,56 @@ def im_consume_ticket(ticket: str) -> str | None:
         if res.rowcount != 1:
             return None
         return str(row[0])
+
+
+
+# ---------------------------------------------------------------- 移动端设备登记
+
+MOBILE_PLATFORMS = ("android", "ios")
+
+
+def register_device_token(client_id: str, user_id: int, platform: str, token: str,
+                          app_version: str = "") -> dict:
+    """登记/更新设备推送 token（同平台同 token 唯一）；本期只登记不下发。"""
+    if platform not in MOBILE_PLATFORMS:
+        raise ValueError("不支持的平台")
+    token = str(token or "").strip()[:512]
+    if len(token) < 8:
+        raise ValueError("device token 无效")
+    init_db()
+    now = time.time_ns()
+    with _conn() as conn:
+        old = _exec(conn, """
+            SELECT id FROM device_tokens WHERE platform = :p AND token = :t
+        """, {"p": platform, "t": token}).fetchone()
+        if old is None:
+            _exec(conn, """
+                INSERT INTO device_tokens
+                    (user_id, client_id, platform, token, app_version, created_at, updated_at)
+                VALUES (:u, :c, :p, :t, :v, :ts, :ts)
+            """, {"u": user_id, "c": client_id, "p": platform, "t": token,
+                  "v": str(app_version or "")[:40], "ts": now})
+        else:
+            _exec(conn, """
+                UPDATE device_tokens SET user_id = :u, client_id = :c,
+                    app_version = :v, updated_at = :ts WHERE id = :id
+            """, {"u": user_id, "c": client_id, "v": str(app_version or "")[:40],
+                  "ts": now, "id": int(old[0])})
+    return {"platform": platform, "registered": True}
+
+
+def unregister_device_token(platform: str, token: str) -> dict:
+    """登出时解绑当前设备；不存在也按成功处理（幂等）。"""
+    init_db()
+    with _conn() as conn:
+        _exec(conn, "DELETE FROM device_tokens WHERE platform = :p AND token = :t",
+              {"p": platform, "t": token})
+    return {"platform": platform, "unregistered": True}
+
+
+def count_device_tokens() -> int:
+    """统计已登记设备数（供 /api/mobile/config 展示，不泄露 token）。"""
+    init_db()
+    with _conn() as conn:
+        row = _exec(conn, "SELECT COUNT(*) FROM device_tokens").fetchone()
+    return int(row[0])

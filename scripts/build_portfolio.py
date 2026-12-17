@@ -63,6 +63,7 @@ def test_distribution() -> list[tuple[str, int]]:
         "图片与管理后台": ["test_images.py", "test_admin_page.py", "test_ops_backend.py"],
         "智能客服": ["test_chat.py"],
         "即时通讯": ["test_im.py"],
+        "多端接入": ["test_mobile_contract.py"],
         "前端自检": ["test_frontend.py", "test_login_page.py"],
         "数据模型": ["test_models.py"],
         "CI 与交付": ["test_ci.py", "test_portfolio.py"],
@@ -286,6 +287,7 @@ __SECTIONS__
 <li><strong>房源图片与管理后台</strong>：管理员 JWT 角色隔离，独立 <code>admin.html</code> 支持批量上传、封面、排序与删除；纯标准库魔数/尺寸校验（不引入 Pillow 或 multipart 依赖）、服务端 uuid 命名、uploads 命名卷 + nosniff 托管；前台卡片与详情图集无缝回退内联 SVG。</li>
 <li><strong>完整运营后台</strong>：单页多视图（概览 / 房源库存 / 订单 / 支付财务 / 用户权限 / 内容客服 / 设置审计），三级角色 + 用户启停 + 写操作审计日志；房源覆盖表支持编辑与上下架、按夜容量调整、管理员代办与强制退款、运行时配置热更新；趋势图为内联 SVG。</li>
 <li><strong>即时通讯（WebSocket）</strong>：用户与运营真人客服实时双向聊天，一次性票据握手 + Origin 白名单防跨站劫持、心跳重连、<code>client_msg_id</code> 幂等落库再广播、<code>after_id</code> 断线补齐；输入中/已读回执/未读数、限流与停用用户拒绝；<code>admin.html</code> 第八视图工作台支持接单/关闭/回复与审计，AI 智能助手 tab 原样保留；唯一新增依赖 <code>websockets</code>。</li>
+<li><strong>多端原生接入（Android / iOS / PWA）</strong>：契约先行——从 OpenAPI 导出 64 路径 + IM 帧协议，双端 Path 常量逐字对齐；Android Kotlin/Compose 与 iOS Swift/SwiftUI 同构实现 Bearer/401、Keystore/Keychain 凭证安全、原生 WebSocket 握手与重连、深链；地图/收银台/后台用 WebView 复用 Web 页；PWA 离线安装。24 项自检含反向注入防契约漂移（编译与真机验收标注为前置条件）。</li>
 <li><strong>大模型智能客服</strong>：悬浮图标发起自然语言对话，客服通过只读工具查询实时房源与余量后给方案；会话按用户隔离、防 Prompt 注入、无密钥离线降级。</li>
 <li><strong>健壮性设计</strong>：预算区间校验、目的地硬约束、冷启动降级、得分裁剪至百分制。</li>
 <li><strong>前后端分离架构</strong>：Nginx 前端 + FastAPI 后端 + PostgreSQL，Docker Compose 一键编排；<code>config.js</code> 动态注入 API 基址，CORS 可配置。</li>
@@ -326,7 +328,7 @@ __SECTIONS__
     bodies["quality"] = """
 <p>__N_TESTS__ 项自动化测试的分布如下（数据来自实际 pytest 收集结果）：</p>
 """ + bars_svg + """
-<p>覆盖数据模型校验、推荐算法边界、API 契约、JWT 认证与用户隔离、反馈幂等、模型层、大模型客户端（mock HTTP 验证真实请求结构）、Agent Loop 轮数上限与降级路径、库存并发抢房（多线程 + HTTP 双层验证不超卖）、在线支付（下单锁库存、Mock 收银台成功/失败/重试、幂等、回调验签与金额校验、超时释放、退款、支付与取消并发竞态）、地图找房（GCJ-02 坐标合法性、视野/标签/价格过滤、按日期余量、参数校验与合规自检）、智能客服（工具调用、会话隔离、Prompt 注入防护、离线降级）、房源图片上传（魔数与尺寸校验、批量上传、越权矩阵、封面/排序/删除、静态托管 nosniff）与管理后台页面自检、运营后台（角色矩阵、审计日志、房源覆盖层、库存容量边界、管理员代办与退款幂等、指标对账、设置运行时生效）、即时通讯（票据/Origin/双连接实时/幂等与补齐/限流/越权/审计）、前端自检与 CI 配置自检。反滥用断言会自动比对 README 声明的测试数与 commit 数，一旦不同步即失败。</p>
+<p>覆盖数据模型校验、推荐算法边界、API 契约、JWT 认证与用户隔离、反馈幂等、模型层、大模型客户端（mock HTTP 验证真实请求结构）、Agent Loop 轮数上限与降级路径、库存并发抢房（多线程 + HTTP 双层验证不超卖）、在线支付（下单锁库存、Mock 收银台成功/失败/重试、幂等、回调验签与金额校验、超时释放、退款、支付与取消并发竞态）、地图找房（GCJ-02 坐标合法性、视野/标签/价格过滤、按日期余量、参数校验与合规自检）、智能客服（工具调用、会话隔离、Prompt 注入防护、离线降级）、房源图片上传（魔数与尺寸校验、批量上传、越权矩阵、封面/排序/删除、静态托管 nosniff）与管理后台页面自检、运营后台（角色矩阵、审计日志、房源覆盖层、库存容量边界、管理员代办与退款幂等、指标对账、设置运行时生效）、即时通讯（票据/Origin/双连接实时/幂等与补齐/限流/越权/审计）、多端接入（双端路径常量与 OpenAPI 逐字一致、IM 帧协议、Keystore/Keychain 凭证安全、深链与 PWA、Xcode 工程完整性及反向注入）、前端自检与 CI 配置自检。反滥用断言会自动比对 README 声明的测试数与 commit 数，一旦不同步即失败。</p>
 """
 
     bodies["evidence"] = """
@@ -448,6 +450,7 @@ def check(doc: str) -> list[str]:
         "民宿房源智能推荐系统", "独立 commit", "自动化测试",
         "目的地匹配", "反馈幂等", "冷启动降级", "JWT", "Agent Loop", "并发安全的库存预订", "超卖", "Mock 收银台", "大模型智能客服", "Prompt 注入",
         "data:image/png;base64,", "pytest tests/ -q", "房源图片与管理后台", "完整运营后台", "即时通讯（WebSocket）",
+        "多端原生接入", "Android / iOS / PWA", "契约先行", "WebView 复用",
         REPO_URL,  # 仓库入口不可缺失，否则作品集无法引导到源码
         PAGES_URL,  # 在线展示入口不可缺失
     ]
@@ -479,6 +482,7 @@ def reverse_test() -> int:
         ("删除库存预订内容", lambda d: d.replace("并发安全的库存预订", "已移除该项")),
         ("删除在线支付内容", lambda d: d.replace("Mock 收银台", "已移除该项")),
         ("删除即时通讯内容", lambda d: d.replace("即时通讯（WebSocket）", "已移除该项")),
+        ("删除多端接入内容", lambda d: d.replace("多端原生接入", "已移除该项")),
         ("删除 IM 工作台内容", lambda d: d.replace("admin.html</code> 第八视图", "已移除该项")),
         ("删除智能客服内容", lambda d: d.replace("大模型智能客服", "已移除该项")),
         ("删除管理后台内容", lambda d: d.replace("房源图片与管理后台", "已移除该项")),

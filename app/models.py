@@ -51,15 +51,44 @@ class Feedback(BaseModel):
 
 
 class OrderItem(BaseModel):
-    """订单列表中的一条：预订流水 + 房源展示信息。"""
+    """订单列表中的一条：预订信息 + 房源展示信息。"""
 
     id: int = Field(description="订单号")
     listing_id: int = Field(description="房源 id")
     title: str = Field(description="房源标题")
     location: str = Field(description="房源地点")
-    price_per_night: int = Field(ge=0, description="每晚价格（元）")
+    price_per_night: int = Field(ge=0, description="房源当前每晚价格（元）")
     tags: list[str] = Field(default_factory=list, description="房源标签，供前端选择插画")
     booked_at: datetime = Field(description="预订时间（ISO 格式）")
+    code: str = Field(default="", description="可读订单号")
+    check_in: str = Field(default="", description="入住日期 YYYY-MM-DD")
+    check_out: str = Field(default="", description="离店日期 YYYY-MM-DD（不占当晚）")
+    nights: int = Field(ge=0, default=0, description="晚数")
+    rooms: int = Field(ge=0, default=1, description="间数")
+    guests: int = Field(ge=0, default=1, description="入住人数")
+    unit_price: int = Field(ge=0, default=0, description="下单时单价快照（元/晚）")
+    total_price: int = Field(ge=0, default=0, description="订单总价（元）")
+    status: str = Field(default="confirmed", description="订单状态")
+    can_check_in: bool = Field(default=False, description="当前是否可办理入住")
+    can_check_out: bool = Field(default=False, description="当前是否可办理退房")
+    can_cancel: bool = Field(default=False, description="当前是否可取消")
+
+
+class OrderEvent(BaseModel):
+    """订单状态流转事件（时间线）。"""
+
+    from_status: str = Field(default="")
+    to_status: str = Field(default="")
+    actor: str = Field(default="")
+    note: str = Field(default="")
+    created_at: datetime = Field(description="事件时间")
+
+
+class OrderDetailResponse(BaseModel):
+    """订单详情 + 状态时间线。"""
+
+    order: OrderItem
+    events: list[OrderEvent] = Field(default_factory=list)
 
 
 class OrderListResponse(BaseModel):

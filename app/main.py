@@ -3,27 +3,38 @@
 import os
 import uuid
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app import auth
 from app.agent import AgentRecommendation, run_agent
 from app.chat import ChatResponse, run_chat
 from app.database import (
+    MAX_NIGHTS,
+    ORDER_STATUSES,
     all_order_listing_ids,
+    allowed_actions,
     append_chat_message,
+    cancel_booking,
+    check_in_booking,
+    check_out_booking,
     count_bookings,
     count_orders,
+    create_booking,
     create_chat_session,
     create_user,
     ensure_inventory,
+    expire_no_shows,
     get_all_available_rooms,
     get_available_rooms,
+    get_booking_detail,
+    get_calendar,
+    get_order_stats as db_order_stats,
     get_user_by_name,
     init_db,
     list_orders,
@@ -33,12 +44,15 @@ from app.database import (
     migrate_guest_feedback,
     save_feedback,
     session_belongs_to,
+    today_local,
     try_book_room,
     user_exists,
 )
 from app.models import (
     Feedback,
     Listing,
+    OrderDetailResponse,
+    OrderEvent,
     OrderItem,
     OrderListResponse,
     OrderStatsResponse,
@@ -193,6 +207,64 @@ def get_listing(listing_id: int):
     return listing
 
 
+@app.get("/api/listings/{listing_id}/calendar")
+def get_listing_calendar(
+    listing_id: int,
+    start: date | None = Query(default=None, alias="from"),
+    end: date | None = Query(default=None, alias="to"),
+):
+    """按天返回房源容量与剩余（默认今天起 30 天），供前端日历禁用售罄日期。"""
+    if get_listing_by_id(listing_id) is None:
+        raise HTTPException(status_code=404, detail="房源不存在")
+    today = today_local()
+    start = start or today
+    end = end or today + timedelta(days=30)
+    if end <= start:
+        raise HTTPException(status_code=422, detail="结束日期必须晚于开始日期")
+    if (end - start).days > 180:
+        raise HTTPException(status_code=422, detail="日历查询区间不能超过 180 天")
+    return {
+        "listing_id": listing_id,
+        "from": start.isoformat(),
+        "to": end.isoformat(),
+        "days": get_calendar(listing_id, start, end),
+    }
+
+
+@app.get("/api/listings/{listing_id}/availability")
+def get_listing_availability(
+    listing_id: int,
+    check_in: date,
+    check_out: date,
+    rooms: int = 1,
+):
+    """查询指定日期区间的可订性、最低余量与总价。"""
+    listing = get_listing_by_id(listing_id)
+    if listing is None:
+        raise HTTPException(status_code=404, detail="房源不存在")
+    nights = (check_out - check_in).days
+    if nights < 1:
+        raise HTTPException(status_code=422, detail="离店日期必须晚于入住日期")
+    if nights > MAX_NIGHTS:
+        raise HTTPException(status_code=422, detail=f"单次最多预订 {MAX_NIGHTS} 晚")
+    if not 1 <= rooms <= 10:
+        raise HTTPException(status_code=422, detail="间数须在 1~10 之间")
+    days = get_calendar(listing_id, check_in, check_out)
+    min_remaining = min((d["remaining"] for d in days), default=0)
+    return {
+        "listing_id": listing_id,
+        "check_in": check_in.isoformat(),
+        "check_out": check_out.isoformat(),
+        "nights": nights,
+        "rooms": rooms,
+        "available": all(d["remaining"] >= rooms for d in days),
+        "min_remaining": min_remaining,
+        "unit_price": listing.price_per_night,
+        "total_price": listing.price_per_night * nights * rooms,
+        "days": days,
+    }
+
+
 @app.get("/api/tags")
 def get_tags():
     return {"tags": TAGS}
@@ -321,31 +393,68 @@ def post_recommend_agent(request: Request, payload: RecommendRequest):
 
 class BookingRequest(BaseModel):
     listing_id: int = Field(gt=0, description="要预订的房源 id")
-    client_id: str = Field(default="anonymous", description="游客标识，登录后由 token 决定")
+    check_in: date = Field(description="入住日期 YYYY-MM-DD")
+    check_out: date = Field(description="离店日期 YYYY-MM-DD（不占当晚）")
+    rooms: int = Field(default=1, ge=1, le=10, description="间数")
+    guests: int = Field(default=1, ge=1, le=50, description="入住人数")
+    idempotency_key: str = Field(default="", max_length=100, description="幂等键，重复提交返回同一订单")
+    client_id: str = Field(default="anonymous", description="兼容标识，登录后由 token 决定")
+
+    @model_validator(mode="after")
+    def validate_dates(self) -> "BookingRequest":
+        if self.check_out <= self.check_in:
+            raise ValueError("离店日期必须晚于入住日期")
+        if (self.check_out - self.check_in).days > MAX_NIGHTS:
+            raise ValueError(f"单次最多预订 {MAX_NIGHTS} 晚")
+        return self
 
 
 class BookingResponse(BaseModel):
     status: str
+    id: int
+    code: str
     listing_id: int
+    check_in: str
+    check_out: str
+    nights: int
+    rooms: int
+    guests: int
+    unit_price: int
+    total_price: int
     remaining_rooms: int
     message: str
     client_id: str
 
 
-@app.post("/api/bookings", response_model=BookingResponse)
+@app.post("/api/bookings", response_model=BookingResponse, status_code=201)
 def post_booking(request: Request, payload: BookingRequest):
-    """预订一间房：原子扣减库存，库存不足返回 409，两人争抢只有一人成功。"""
-    if get_listing_by_id(payload.listing_id) is None:
-        raise HTTPException(status_code=404, detail="房源不存在")
+    """多日预订：按夜原子扣减库存，任一晚不足整单回滚并返回 409（含冲突日期）。"""
     client_id = resolve_client_id(request, payload.client_id)
-    ok, remaining, message = try_book_room(payload.listing_id, client_id)
+    ok, result = create_booking(
+        payload.listing_id,
+        client_id,
+        payload.check_in,
+        payload.check_out,
+        rooms=payload.rooms,
+        guests=payload.guests,
+        idempotency_key=payload.idempotency_key,
+    )
     if not ok:
-        raise HTTPException(status_code=409, detail={"message": message, "remaining_rooms": remaining})
+        raise HTTPException(status_code=int(result.get("status", 409)), detail=result)
     return BookingResponse(
-        status="ok",
-        listing_id=payload.listing_id,
-        remaining_rooms=remaining,
-        message=message,
+        status=result["status"],
+        id=int(result["id"]),
+        code=result["code"],
+        listing_id=int(result["listing_id"]),
+        check_in=result["check_in"],
+        check_out=result["check_out"],
+        nights=int(result["nights"]),
+        rooms=int(result["rooms"]),
+        guests=int(result["guests"]),
+        unit_price=int(result["unit_price"]),
+        total_price=int(result["total_price"]),
+        remaining_rooms=int(result.get("remaining_rooms", 0)),
+        message="预订成功",
         client_id=client_id,
     )
 
@@ -365,8 +474,44 @@ def _ns_to_datetime(value: int) -> datetime:
         return datetime.fromtimestamp(0, tz=timezone.utc)
 
 
+def _order_item_from_row(row: dict) -> OrderItem:
+    """把订单行组装成带房源展示信息、状态与可执行动作的 OrderItem。"""
+    listing = get_listing_by_id(row["listing_id"])
+    if row.get("check_in") and row.get("check_out"):
+        actions = allowed_actions(
+            row.get("status", "confirmed"), row["check_in"], row["check_out"]
+        )
+    else:
+        actions = {"can_check_in": False, "can_check_out": False, "can_cancel": False}
+    return OrderItem(
+        id=int(row["id"]),
+        listing_id=int(row["listing_id"]),
+        title=listing.title if listing else "房源已下架",
+        location=listing.location if listing else "",
+        price_per_night=listing.price_per_night if listing else 0,
+        tags=listing.tags if listing else [],
+        booked_at=_ns_to_datetime(int(row["created_at"])),
+        code=row.get("code") or "",
+        check_in=row.get("check_in") or "",
+        check_out=row.get("check_out") or "",
+        nights=int(row.get("nights") or 0),
+        rooms=int(row.get("rooms") or 1),
+        guests=int(row.get("guests") or 1),
+        unit_price=int(row.get("unit_price") or 0),
+        total_price=int(row.get("total_price") or 0),
+        status=row.get("status") or "confirmed",
+        **actions,
+    )
+
+
 @app.get("/api/orders", response_model=OrderListResponse)
-def get_orders(request: Request, limit: int = 20, offset: int = 0, client_id: str = ""):
+def get_orders(
+    request: Request,
+    limit: int = 20,
+    offset: int = 0,
+    status: str = "",
+    client_id: str = "",
+):
     """当前身份的订单列表：分页、按时间倒序，只返回本人订单。
 
     身份解析与预订接口（POST /api/bookings）保持同一条链路：JWT > 游客 Cookie >
@@ -379,23 +524,14 @@ def get_orders(request: Request, limit: int = 20, offset: int = 0, client_id: st
         raise HTTPException(status_code=422, detail="limit 须在 1~100 之间")
     if offset < 0:
         raise HTTPException(status_code=422, detail="offset 不能为负")
+    if status and status not in ORDER_STATUSES:
+        raise HTTPException(status_code=422, detail="无效的订单状态筛选")
+    expire_no_shows()
     identity = current_identity(request, client_id)
-    rows = list_orders(identity.client_id, limit=limit, offset=offset)
-
-    items: list[OrderItem] = []
-    for row in rows:
-        listing = get_listing_by_id(row["listing_id"])
-        items.append(OrderItem(
-            id=row["id"],
-            listing_id=row["listing_id"],
-            title=listing.title if listing else "房源已下架",
-            location=listing.location if listing else "",
-            price_per_night=listing.price_per_night if listing else 0,
-            tags=listing.tags if listing else [],
-            booked_at=_ns_to_datetime(int(row["created_at"])),
-        ))
+    rows = list_orders(identity.client_id, limit=limit, offset=offset, status=status)
+    items = [_order_item_from_row(row) for row in rows]
     return OrderListResponse(
-        total=count_orders(identity.client_id),
+        total=count_orders(identity.client_id, status=status),
         limit=limit,
         offset=offset,
         items=items,
@@ -404,15 +540,78 @@ def get_orders(request: Request, limit: int = 20, offset: int = 0, client_id: st
 
 @app.get("/api/orders/stats", response_model=OrderStatsResponse)
 def get_order_stats(request: Request, client_id: str = ""):
-    """当前身份的订单统计：累计预订间数与消费金额（身份链同订单列表）。"""
+    """当前身份的订单统计：有效订单数与累计消费（取消订单不计入）。"""
+    expire_no_shows()
     identity = current_identity(request, client_id)
-    listing_ids = all_order_listing_ids(identity.client_id)
-    total_spent = 0
-    for lid in listing_ids:
-        listing = get_listing_by_id(lid)
-        if listing:
-            total_spent += listing.price_per_night
-    return OrderStatsResponse(total_orders=len(listing_ids), total_spent=total_spent)
+    total_orders, total_spent = db_order_stats(identity.client_id)
+    return OrderStatsResponse(total_orders=total_orders, total_spent=total_spent)
+
+
+@app.get("/api/orders/{order_id}", response_model=OrderDetailResponse)
+def get_order(order_id: int, request: Request, client_id: str = ""):
+    """订单详情 + 状态时间线；非本人返回 404。"""
+    expire_no_shows()
+    identity = current_identity(request, client_id)
+    ok, data = get_booking_detail(order_id, identity.client_id)
+    if not ok:
+        raise HTTPException(status_code=int(data.get("status", 404)), detail=data.get("message", "订单不存在"))
+    events = [
+        OrderEvent(
+            from_status=e["from_status"],
+            to_status=e["to_status"],
+            actor=e["actor"],
+            note=e["note"],
+            created_at=_ns_to_datetime(int(e["created_at"])),
+        )
+        for e in data.get("events", [])
+    ]
+    return OrderDetailResponse(order=_order_item_from_row(data), events=events)
+
+
+class OrderActionResponse(BaseModel):
+    status: str
+    id: int
+    message: str
+
+
+class CancelRequest(BaseModel):
+    reason: str = Field(default="", max_length=200)
+
+
+@app.post("/api/orders/{order_id}/check-in", response_model=OrderActionResponse)
+def post_check_in(order_id: int, request: Request, client_id: str = ""):
+    """办理入住：仅订单本人，入住日当天至离店日前。"""
+    identity = current_identity(request, client_id)
+    ok, result = check_in_booking(order_id, identity.client_id)
+    if not ok:
+        raise HTTPException(status_code=int(result.get("status", 409)), detail=result)
+    return OrderActionResponse(status=result["status"], id=order_id, message="入住成功")
+
+
+@app.post("/api/orders/{order_id}/check-out", response_model=OrderActionResponse)
+def post_check_out(order_id: int, request: Request, client_id: str = ""):
+    """办理退房：仅订单本人，已入住状态；支持提前退房并释放剩余夜库存。"""
+    identity = current_identity(request, client_id)
+    ok, result = check_out_booking(order_id, identity.client_id)
+    if not ok:
+        raise HTTPException(status_code=int(result.get("status", 409)), detail=result)
+    return OrderActionResponse(status=result["status"], id=order_id, message="退房成功")
+
+
+@app.post("/api/orders/{order_id}/cancel", response_model=OrderActionResponse)
+def post_cancel(
+    order_id: int,
+    request: Request,
+    payload: CancelRequest | None = None,
+    client_id: str = "",
+):
+    """取消订单：仅订单本人、待入住且入住日前；回补全部占用夜库存。"""
+    identity = current_identity(request, client_id)
+    reason = payload.reason if payload else ""
+    ok, result = cancel_booking(order_id, identity.client_id, reason=reason)
+    if not ok:
+        raise HTTPException(status_code=int(result.get("status", 409)), detail=result)
+    return OrderActionResponse(status=result["status"], id=order_id, message="取消成功")
 
 
 class ChatRequest(BaseModel):

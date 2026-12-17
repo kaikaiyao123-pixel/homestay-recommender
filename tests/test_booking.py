@@ -5,6 +5,9 @@
 
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from datetime import timedelta
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,9 +18,15 @@ from app.database import (
     ensure_inventory,
     get_available_rooms,
     set_available_rooms,
+    today_local,
     try_book_room,
 )
 from app.main import app
+
+
+def _dates():
+    today = today_local()
+    return today.isoformat(), (today + timedelta(days=1)).isoformat()
 
 
 @pytest.fixture
@@ -119,13 +128,19 @@ def test_booking_unknown_listing(db):
 
 def test_bookings_api_success_and_sold_out(client):
     set_available_rooms(4, 1)
-    resp = client.post("/api/bookings", json={"listing_id": 4, "client_id": "alice"})
-    assert resp.status_code == 200
+    ci, co = _dates()
+    resp = client.post("/api/bookings", json={
+        "listing_id": 4, "check_in": ci, "check_out": co, "client_id": "alice",
+    })
+    assert resp.status_code == 201
     data = resp.json()
     assert data["remaining_rooms"] == 0
-    assert data["status"] == "ok"
+    assert data["status"] == "confirmed"
+    assert data["nights"] == 1 and data["rooms"] == 1
 
-    resp2 = client.post("/api/bookings", json={"listing_id": 4, "client_id": "bob"})
+    resp2 = client.post("/api/bookings", json={
+        "listing_id": 4, "check_in": ci, "check_out": co, "client_id": "bob",
+    })
     assert resp2.status_code == 409
     assert resp2.json()["detail"]["message"] == "房间已订完"
 
@@ -133,25 +148,29 @@ def test_bookings_api_success_and_sold_out(client):
 def test_bookings_api_concurrent(client):
     """通过 HTTP 接口并发抢房，验证 API 层同样不超卖。"""
     set_available_rooms(5, 1)
+    ci, co = _dates()
     barrier = threading.Barrier(2)
     codes = {}
 
     def attempt(name):
         barrier.wait()
         with TestClient(app) as c:
-            r = c.post("/api/bookings", json={"listing_id": 5, "client_id": name})
+            r = c.post("/api/bookings", json={
+                "listing_id": 5, "check_in": ci, "check_out": co, "client_id": name,
+            })
             codes[name] = r.status_code
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         list(pool.map(attempt, ["alice", "bob"]))
 
-    assert sorted(codes.values()) == [200, 409], f"应一个 200 一个 409，实际 {codes}"
+    assert sorted(codes.values()) == [201, 409], f"应一个 201 一个 409，实际 {codes}"
     assert get_available_rooms(5) == 0
     assert count_bookings(5) == 1
 
 
 def test_bookings_api_404_for_unknown_listing(client):
-    resp = client.post("/api/bookings", json={"listing_id": 9999})
+    ci, co = _dates()
+    resp = client.post("/api/bookings", json={"listing_id": 9999, "check_in": ci, "check_out": co})
     assert resp.status_code == 404
 
 
@@ -180,6 +199,10 @@ def test_listings_and_recommendations_expose_rooms(client):
 def test_booking_reflected_in_listings_after_purchase(client):
     """预订成功后，房源列表里的余量应立即反映扣减。"""
     before = client.get("/api/listings/6").json()["available_rooms"]
-    client.post("/api/bookings", json={"listing_id": 6, "client_id": "alice"})
+    ci, co = _dates()
+    resp = client.post("/api/bookings", json={
+        "listing_id": 6, "check_in": ci, "check_out": co, "client_id": "alice",
+    })
+    assert resp.status_code == 201
     after = client.get("/api/listings/6").json()["available_rooms"]
     assert after == before - 1

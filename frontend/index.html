@@ -54,6 +54,26 @@ button.submit:disabled { opacity: .6; cursor: not-allowed; }
 .book-btn { margin-top: 10px; width: 100%; padding: 9px 0; font-size: 13px; border: none; border-radius: 6px; background: #059669; color: #fff; cursor: pointer; }
 .book-btn:hover:not(:disabled) { background: #047857; }
 .book-btn:disabled { background: #9ca3af; cursor: default; }
+.date-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 16px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: #f9fafb; }
+.date-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.date-field input { padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; }
+.date-hint { font-size: 12px; color: #b45309; align-self: center; }
+.stay-total { font-size: 12px; color: var(--primary); margin: 0 0 6px; }
+.status-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; margin-left: 6px; }
+.st-confirmed { background: #fef3c7; color: #92400e; }
+.st-checked_in { background: #dbeafe; color: #1d4ed8; }
+.st-checked_out { background: #d1fae5; color: #047857; }
+.st-cancelled { background: #e5e7eb; color: #4b5563; }
+.st-no_show { background: #fee2e2; color: #b91c1c; }
+.order-dates { font-size: 12px; color: var(--text); margin: 2px 0; }
+.order-total { font-size: 12px; color: var(--primary); font-weight: 500; margin: 2px 0; }
+.order-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.order-actions button { padding: 5px 10px; font-size: 12px; border: 1px solid var(--border); border-radius: 6px; background: #fff; cursor: pointer; color: var(--text); }
+.order-actions button.primary { background: #059669; border-color: #059669; color: #fff; }
+.order-actions button.danger { color: #b91c1c; border-color: #fca5a5; }
+.timeline { border-left: 2px solid #c4b5fd; padding-left: 12px; margin: 12px 0; }
+.timeline-item { margin-bottom: 10px; font-size: 12px; }
+.timeline-item b { display: block; color: #5b21b6; }
 .orders-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .orders-stat { font-size: 13px; color: var(--muted); }
 .orders-stat b { color: var(--primary); }
@@ -161,6 +181,17 @@ button.submit.ai:hover { background: #6d28d9; }
   </section>
   <section class="panel" id="results-section" hidden>
     <h2>为你推荐 <span id="result-count"></span></h2>
+    <div class="date-bar" id="date-bar">
+      <div class="date-field">
+        <label for="check-in">入住日期</label>
+        <input type="date" id="check-in">
+      </div>
+      <div class="date-field">
+        <label for="check-out">离店日期</label>
+        <input type="date" id="check-out">
+      </div>
+      <span class="date-hint" id="date-hint"></span>
+    </div>
     <div class="agent-panel" id="agent-panel" hidden></div>
     <div class="grid" id="results"></div>
   </section>
@@ -248,7 +279,41 @@ window.fetch = async function (input, init) {
 
 const selectedTags = new Set();
 const ACTION_LABELS = { favorite: '收藏', skip: '跳过', dislike: '不喜欢' };
+const ORDER_STATUS_LABELS = {
+  confirmed: '待入住', checked_in: '已入住', checked_out: '已退房',
+  cancelled: '已取消', no_show: '未入住'
+};
 let userFeedback = {};
+
+function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+function isoDate(d) {
+  return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+}
+function addDaysStr(value, n) {
+  const parts = value.split('-').map(Number);
+  return isoDate(new Date(parts[0], parts[1] - 1, parts[2] + n));
+}
+function nightsBetween(checkIn, checkOut) {
+  if (!checkIn || !checkOut) return 0;
+  const a = new Date(checkIn + 'T00:00:00');
+  const b = new Date(checkOut + 'T00:00:00');
+  return Math.round((b - a) / 86400000);
+}
+function getStayDates() {
+  return {
+    checkIn: document.getElementById('check-in').value,
+    checkOut: document.getElementById('check-out').value
+  };
+}
+function newIdempotencyKey() {
+  if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
+  return 'k-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+}
+function initStayDates() {
+  const today = isoDate(new Date());
+  document.getElementById('check-in').value = today;
+  document.getElementById('check-out').value = addDaysStr(today, 1);
+}
 
 // 按房源标签生成风格化 SVG 插画（纯内联，零外部依赖）
 function illustrationFor(tags) {
@@ -378,6 +443,7 @@ function renderResults(items) {
     const listing = item.listing;
     const card = document.createElement('article');
     card.className = 'card';
+    card.dataset.listingId = listing.id;
     const tagHtml = listing.tags.map(function (t) {
       return '<span class="tag">' + escapeHtml(t) + '</span>';
     }).join('');
@@ -391,6 +457,7 @@ function renderResults(items) {
         '<p class="loc">' + escapeHtml(listing.location) + ' · 评分 ' + listing.rating + '</p>' +
         '<p class="price">¥' + listing.price_per_night + ' / 晚</p>' +
         '<p class="rooms">剩余 <b class="room-num">' + listing.available_rooms + '</b> 间可订</p>' +
+        '<p class="stay-total"></p>' +
         '<div class="tags">' + tagHtml + '</div>' +
         '<div class="reasons">' + reasonHtml + '</div>' +
         '<div class="actions">' +
@@ -398,9 +465,7 @@ function renderResults(items) {
           '<button data-action="skip" data-id="' + listing.id + '">跳过</button>' +
           '<button data-action="dislike" data-id="' + listing.id + '">不喜欢</button>' +
         '</div>' +
-        '<button class="book-btn" data-book-id="' + listing.id + '"' + (listing.available_rooms <= 0 ? ' disabled' : '') + '>' +
-          (listing.available_rooms <= 0 ? '已订完' : '预订一间') +
-        '</button>' +
+        '<button class="book-btn" data-book-id="' + listing.id + '">预订一间</button>' +
       '</div>';
     card.querySelector('.card-img').addEventListener('click', function () {
       showDetail(listing.id);
@@ -424,47 +489,95 @@ function renderResults(items) {
     });
     const bookBtn = card.querySelector('.book-btn');
     bookBtn.addEventListener('click', async function () {
+      const stay = getStayDates();
+      if (nightsBetween(stay.checkIn, stay.checkOut) < 1) {
+        alert('请选择有效的入住/离店日期（离店日须晚于入住日）');
+        return;
+      }
+      const key = bookBtn.dataset.idemKey || newIdempotencyKey();
+      bookBtn.dataset.idemKey = key;
       bookBtn.disabled = true;
       bookBtn.textContent = '预订中...';
       try {
         const resp = await fetch('/api/bookings', {
           method: 'POST',
           headers: Object.assign({ 'Content-Type': 'application/json' }, authHeaders()),
-          body: JSON.stringify({ listing_id: listing.id, client_id: getClientId() })
+          body: JSON.stringify({
+            listing_id: listing.id,
+            check_in: stay.checkIn,
+            check_out: stay.checkOut,
+            rooms: 1,
+            guests: Number(document.getElementById('guests').value) || 2,
+            idempotency_key: key,
+            client_id: getClientId()
+          })
         });
         if (!resp.ok) {
           const err = await resp.json().catch(function () { return {}; });
           const detail = err.detail || {};
-          const msg = (typeof detail === 'string' ? detail : detail.message) || '预订失败';
-          alert(msg + '，请稍后重试或选择其他房源');
-          // 房间可能已被他人抢走，拉取最新余量刷新
-          const fresh = await fetch('/api/listings/' + listing.id);
-          if (fresh.ok) {
-            const latest = await fresh.json();
-            listing.available_rooms = latest.available_rooms;
-          }
+          let msg = '预订失败';
+          if (typeof detail === 'string') msg = detail;
+          else if (Array.isArray(detail)) msg = detail.map(function (d) { return d.msg; }).join('；');
+          else if (detail.message) msg = detail.message + (detail.date ? '（' + detail.date + '）' : '');
+          alert(msg + '，请稍后重试或选择其他日期');
+          delete bookBtn.dataset.idemKey;
+          await refreshAvailability();
         } else {
           const data = await resp.json();
-          listing.available_rooms = data.remaining_rooms;
-          if (window.confirm('预订成功！是否查看我的订单？')) {
+          delete bookBtn.dataset.idemKey;
+          await refreshAvailability();
+          if (window.confirm('预订成功！是否查看我的订单？\n' + data.code + ' · ' + data.check_in + ' 至 ' + data.check_out +
+            '（' + data.nights + ' 晚）共 ¥' + data.total_price)) {
             showOrders();
           }
         }
-        card.querySelector('.room-num').textContent = listing.available_rooms;
-        if (listing.available_rooms <= 0) {
-          bookBtn.textContent = '已订完';
-        } else {
-          bookBtn.disabled = false;
-          bookBtn.textContent = '预订一间';
-        }
       } catch (e) {
-        bookBtn.disabled = false;
-        bookBtn.textContent = '预订一间';
         alert('预订失败：' + e.message);
+        await refreshAvailability();
       }
     });
     box.appendChild(card);
   });
+  refreshAvailability();
+}
+
+async function refreshAvailability() {
+  const cards = document.querySelectorAll('#results .card');
+  if (!cards.length) return;
+  const stay = getStayDates();
+  const hint = document.getElementById('date-hint');
+  if (nightsBetween(stay.checkIn, stay.checkOut) < 1) {
+    hint.textContent = '请选择有效日期：离店日须晚于入住日';
+    cards.forEach(function (card) {
+      const btn = card.querySelector('.book-btn');
+      btn.disabled = true;
+      btn.textContent = '请选择日期';
+    });
+    return;
+  }
+  hint.textContent = '';
+  await Promise.all(Array.from(cards).map(async function (card) {
+    const lid = card.dataset.listingId;
+    try {
+      const resp = await fetch('/api/listings/' + lid + '/availability?check_in=' +
+        encodeURIComponent(stay.checkIn) + '&check_out=' + encodeURIComponent(stay.checkOut) + '&rooms=1');
+      if (!resp.ok) return;
+      const data = await resp.json();
+      const btn = card.querySelector('.book-btn');
+      const roomsEl = card.querySelector('.rooms');
+      const totalEl = card.querySelector('.stay-total');
+      roomsEl.innerHTML = '所选日期剩余 <b class="room-num">' + data.min_remaining + '</b> 间 · 共 ' + data.nights + ' 晚';
+      if (data.available) {
+        btn.disabled = false;
+        btn.textContent = '预订 ' + data.nights + ' 晚（¥' + data.total_price + '）';
+        totalEl.textContent = '总价 ¥' + data.total_price + '（¥' + data.unit_price + '/晚）';
+      } else {
+        btn.disabled = true;
+        btn.textContent = '已订完';
+        totalEl.textContent = '所选日期房间不足，请调整日期';
+      }
+    } catch (e) { /* 后端不可达时保留初始展示 */ }
+  }));
 }
 
 // ---------------- 我的订单 ----------------
@@ -485,7 +598,7 @@ async function loadOrders() {
   listBox.innerHTML = '<p class="empty-orders">加载中…</p>';
   try {
     const resp = await fetch('/api/orders?limit=' + ORDERS_PAGE_SIZE + '&offset=' + ordersOffset +
-      '&client_id=' + encodeURIComponent(getClientId()));
+      '&client_id=' + encodeURIComponent(getClientId()), { headers: authHeaders() });
     if (!resp.ok) {
       listBox.innerHTML = '<p class="empty-orders">无法加载订单，请确认已启动后端服务。</p>';
       return;
@@ -499,20 +612,38 @@ async function loadOrders() {
     }
 
     listBox.innerHTML = data.items.map(function (order) {
+      const statusLabel = ORDER_STATUS_LABELS[order.status] || order.status;
+      const actions = [];
+      if (order.can_check_in) actions.push('<button class="primary" data-order-action="check-in" data-order-id="' + order.id + '">办理入住</button>');
+      if (order.can_check_out) actions.push('<button class="primary" data-order-action="check-out" data-order-id="' + order.id + '">办理退房</button>');
+      if (order.can_cancel) actions.push('<button class="danger" data-order-action="cancel" data-order-id="' + order.id + '">取消订单</button>');
+      actions.push('<button data-order-detail="' + order.id + '">详情</button>');
       return '<div class="order-card">' +
         '<div class="card-img" data-detail-id="' + order.listing_id + '">' + illustrationFor(order.tags) + '</div>' +
         '<div class="order-meta">' +
-          '<h4 title="' + escapeHtml(order.title) + '">' + escapeHtml(order.title) + '</h4>' +
+          '<h4 title="' + escapeHtml(order.title) + '">' + escapeHtml(order.title) +
+            '<span class="status-badge st-' + escapeHtml(order.status) + '">' + escapeHtml(statusLabel) + '</span></h4>' +
           '<p class="loc">' + escapeHtml(order.location) + '</p>' +
-          '<p class="price">¥' + order.price_per_night + '<span style="color:var(--muted);font-size:12px;font-weight:400"> / 晚</span></p>' +
+          '<p class="order-dates">' + escapeHtml(order.check_in) + ' → ' + escapeHtml(order.check_out) +
+            ' · ' + order.nights + ' 晚 · ' + order.rooms + ' 间</p>' +
+          '<p class="order-total">共 ¥' + order.total_price + '（¥' + order.unit_price + '/晚）</p>' +
           '<p class="booked">预订于 ' + formatBookedAt(order.booked_at) + '</p>' +
-          '<p class="order-id">订单号 #' + order.id + '</p>' +
+          '<p class="order-id">' + escapeHtml(order.code || ('#' + order.id)) + '</p>' +
+          '<div class="order-actions">' + actions.join('') + '</div>' +
         '</div>' +
       '</div>';
     }).join('');
 
     listBox.querySelectorAll('[data-detail-id]').forEach(function (el) {
       el.addEventListener('click', function () { showDetail(Number(el.dataset.detailId)); });
+    });
+    listBox.querySelectorAll('[data-order-detail]').forEach(function (el) {
+      el.addEventListener('click', function () { showOrderDetail(Number(el.dataset.orderDetail)); });
+    });
+    listBox.querySelectorAll('[data-order-action]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        runOrderAction(Number(el.dataset.orderId), el.dataset.orderAction, el);
+      });
     });
 
     document.getElementById('orders-prev').disabled = ordersOffset <= 0;
@@ -523,12 +654,52 @@ async function loadOrders() {
   }
 }
 
+async function runOrderAction(orderId, action, btn) {
+  if (action === 'cancel' && !window.confirm('确定取消该订单吗？')) return;
+  if (btn) btn.disabled = true;
+  try {
+    const resp = await fetch('/api/orders/' + orderId + '/' + action, {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, authHeaders()),
+      body: JSON.stringify(action === 'cancel' ? { reason: '' } : {})
+    });
+    const data = await resp.json().catch(function () { return {}; });
+    if (!resp.ok) {
+      const detail = data.detail || {};
+      const msg = (typeof detail === 'string' ? detail : detail.message) || '操作失败';
+      alert(msg);
+    }
+    await showOrders();
+  } catch (e) {
+    alert('操作失败：' + e.message);
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function showOrderDetail(orderId) {
+  const resp = await fetch('/api/orders/' + orderId, { headers: authHeaders() });
+  if (!resp.ok) { alert('订单不存在'); return; }
+  const data = await resp.json();
+  const order = data.order;
+  const statusLabel = ORDER_STATUS_LABELS[order.status] || order.status;
+  const timeline = (data.events || []).map(function (ev) {
+    return '<div class="timeline-item"><b>' + escapeHtml(ev.to_status) + '</b>' +
+      escapeHtml(ev.note || '') + ' · ' + formatBookedAt(ev.created_at) + '</div>';
+  }).join('');
+  document.getElementById('modal-body').innerHTML =
+    '<h2>' + escapeHtml(order.title) + ' <span class="status-badge st-' + escapeHtml(order.status) + '">' + escapeHtml(statusLabel) + '</span></h2>' +
+    '<p>' + escapeHtml(order.code) + '</p>' +
+    '<p>' + escapeHtml(order.check_in) + ' → ' + escapeHtml(order.check_out) + ' · ' + order.nights + ' 晚 · ' + order.rooms + ' 间 · ' + order.guests + ' 人</p>' +
+    '<p>单价 ¥' + order.unit_price + ' · 总价 <b>¥' + order.total_price + '</b></p>' +
+    '<div class="timeline">' + (timeline || '<div class="timeline-item">暂无记录</div>') + '</div>';
+  document.getElementById('modal').hidden = false;
+}
+
 async function showOrders() {
   ordersOffset = 0;
   document.getElementById('orders-section').hidden = false;
-  // 同时拉取统计卡片数据
   try {
-    const resp = await fetch('/api/orders/stats?client_id=' + encodeURIComponent(getClientId()));
+    const resp = await fetch('/api/orders/stats?client_id=' + encodeURIComponent(getClientId()), { headers: authHeaders() });
     if (resp.ok) {
       const stats = await resp.json();
       document.getElementById('orders-stat').innerHTML =
@@ -543,11 +714,25 @@ async function showDetail(id) {
   const resp = await fetch('/api/listings/' + id);
   if (!resp.ok) return;
   const listing = await resp.json();
+  let stayHtml = '';
+  const stay = getStayDates();
+  if (nightsBetween(stay.checkIn, stay.checkOut) >= 1) {
+    try {
+      const ar = await fetch('/api/listings/' + id + '/availability?check_in=' +
+        encodeURIComponent(stay.checkIn) + '&check_out=' + encodeURIComponent(stay.checkOut) + '&rooms=1');
+      if (ar.ok) {
+        const a = await ar.json();
+        stayHtml = '<p>所选 ' + escapeHtml(a.check_in) + ' 至 ' + escapeHtml(a.check_out) + '（' + a.nights + ' 晚）：' +
+          (a.available ? '可订，总价 ¥' + a.total_price : '所选日期房间不足') + '</p>';
+      }
+    } catch (e) { /* 忽略查询失败 */ }
+  }
   document.getElementById('modal-body').innerHTML =
     '<div class="card-img" style="height:160px;border-radius:8px;margin-bottom:16px">' + illustrationFor(listing.tags) + '</div>' +
     '<h2>' + escapeHtml(listing.title) + '</h2>' +
     '<p>' + escapeHtml(listing.location) + ' · ¥' + listing.price_per_night + '/晚 · 评分 ' + listing.rating + '</p>' +
     '<p>剩余 <b style="color:#b45309">' + listing.available_rooms + '</b> 间可订</p>' +
+    stayHtml +
     '<p>' + escapeHtml(listing.description) + '</p>' +
     '<p>标签：' + escapeHtml(listing.tags.join('、')) + '</p>' +
     '<p>可住 ' + listing.max_guests + ' 人 · ' + listing.bedrooms + ' 室</p>';
@@ -721,6 +906,30 @@ document.getElementById('orders-prev').addEventListener('click', function () {
 document.getElementById('orders-next').addEventListener('click', function () {
   ordersOffset += ORDERS_PAGE_SIZE; loadOrders();
 });
+
+function onStayChange() {
+  const ci = document.getElementById('check-in').value;
+  const co = document.getElementById('check-out').value;
+  if (ci && (!co || co <= ci)) {
+    document.getElementById('check-out').value = addDaysStr(ci, 1);
+  }
+  if (!document.getElementById('results-section').hidden) refreshAvailability();
+}
+initStayDates();
+document.getElementById('check-in').addEventListener('change', onStayChange);
+document.getElementById('check-out').addEventListener('change', onStayChange);
+
+function onStayChange() {
+  const ci = document.getElementById('check-in').value;
+  const co = document.getElementById('check-out').value;
+  if (ci && (!co || co <= ci)) {
+    document.getElementById('check-out').value = addDaysStr(ci, 1);
+  }
+  if (!document.getElementById('results-section').hidden) refreshAvailability();
+}
+initStayDates();
+document.getElementById('check-in').addEventListener('change', onStayChange);
+document.getElementById('check-out').addEventListener('change', onStayChange);
 
 async function bootstrap() {
   // 强制登录：未登录直接跳转登录页，登录成功后回跳本页

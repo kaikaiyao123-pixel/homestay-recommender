@@ -274,8 +274,9 @@ __SECTIONS__
 <li><strong>反馈幂等</strong>：同一用户同一房源仅保留最新一条反馈，重复提交为覆盖而非累加。</li>
 <li><strong>可插拔模型层</strong>：Ranker 协议 + ItemCF 协同过滤，模型分与规则分融合；不注入模型时行为与纯规则版完全一致。</li>
 <li><strong>大模型 Agent Loop</strong>：思考 → 工具调用 → 观察 → 再决策，真实调用 OpenAI-compatible 大模型；逐轮轨迹可审计，无密钥自动降级为确定性循环，异常安全回退规则推荐。</li>
-<li><strong>并发安全的库存预订</strong>：数据库原子扣减（写锁 + 条件 UPDATE），两人争抢最后一间只有一人成功；多线程测试验证 10 人抢 3 间恰好 3 人成功、绝不超卖。</li>
-<li><strong>订单中心</strong>：「我的订单」按身份隔离展示历史预订，房源信息实时关联、支持分页与累计消费统计；订单接口只从 JWT 解析身份（后端兼容游客凭证），客户端无法查他人订单。</li>
+<li><strong>多日预订与并发安全的库存预订</strong>：按夜库存表 + 单事务条件 UPDATE，按日期升序扣减、任一晚不足整单回滚；支持幂等键防重复提交，离店日不占当晚，相邻日期互不冲突；多线程测试验证绝不超卖。</li>
+<li><strong>订单状态机与入住退房</strong>：待入住 → 已入住 → 已退房，入住前可取消、逾期自动关闭；用户本人自助办理入住/退房，提前退房释放未住夜库存；每次流转写入事件时间线。</li>
+<li><strong>订单中心</strong>：「我的订单」按身份隔离展示状态、入住/离店日期、晚数、总价与时间线，支持分页与累计消费统计；订单接口只从 JWT 解析身份（后端兼容游客凭证），客户端无法查他人订单。</li>
 <li><strong>大模型智能客服</strong>：悬浮图标发起自然语言对话，客服通过只读工具查询实时房源与余量后给方案；会话按用户隔离、防 Prompt 注入、无密钥离线降级。</li>
 <li><strong>健壮性设计</strong>：预算区间校验、目的地硬约束、冷启动降级、得分裁剪至百分制。</li>
 <li><strong>前后端分离架构</strong>：Nginx 前端 + FastAPI 后端 + PostgreSQL，Docker Compose 一键编排；<code>config.js</code> 动态注入 API 基址，CORS 可配置。</li>
@@ -289,7 +290,7 @@ __SECTIONS__
     bodies["architecture"] = """
 <p>系统前后端分离，由 Docker Compose 一键拉起三个容器：</p>
 """ + arch_svg + """
-<p>后端采用 FastAPI 纯 API 模式（<code>SERVE_FRONTEND=0</code>），通过 CORS 允许前端域名跨域调用；前端由独立 Nginx 容器托管，<code>config.js</code> 在容器启动时按环境变量注入后端 API 基址。数据层用 SQLAlchemy Core 抽象：本地与测试用 SQLite 文件，生产用 PostgreSQL 16（命名卷持久化），同一套 SQL 通过 <code>DATABASE_URL</code> 切换。数据库层含 18 个函数，覆盖用户、反馈、库存、预订、客服会话。</p>
+<p>后端采用 FastAPI 纯 API 模式（<code>SERVE_FRONTEND=0</code>），通过 CORS 允许前端域名跨域调用；前端由独立 Nginx 容器托管，<code>config.js</code> 在容器启动时按环境变量注入后端 API 基址。数据层用 SQLAlchemy Core 抽象：本地与测试用 SQLite 文件，生产用 PostgreSQL 16（命名卷持久化），同一套 SQL 通过 <code>DATABASE_URL</code> 切换。数据库层覆盖用户、反馈、按夜库存、多日预订、订单状态流转与客服会话。</p>
 <p>认证层为 JWT + pbkdf2_hmac 加盐哈希；排序层通过 Ranker 协议注入 ItemCF；Agent 层用标准库调用 OpenAI-compatible chat/completions，无密钥或异常时自动降级，保证离线可运行。</p>
 """
 
@@ -305,7 +306,7 @@ __SECTIONS__
 """ + build_table(["维度", "权重", "说明"], algo_rows) + """
 <p>反馈调整：收藏 +10、跳过 -5、不喜欢 -30。每个用户对每个房源仅保留最新一条反馈。目的地为硬约束——指定后只考虑该城市房源；若该城市无房源，则降级为按评分排序的热门推荐并提示用户。</p>
 <p>模型层与 Agent 层：Ranker 协议把 ItemCF 协同过滤分（0–1）按 25% 权重融入规则总分。Agent Loop 提供三个工具——检索房源、读取历史反馈、ItemCF 重排，由真实大模型（或离线降级策略）决定调用顺序与最终排序，房源 id 经存在性校验，模型编造的 id 不会进入结果。</p>
-<p>库存预订：每套房源有剩余房间数，预订在单事务内用条件 UPDATE 原子扣减（SQLite 加 <code>BEGIN IMMEDIATE</code> 写锁，PostgreSQL 靠行级锁），只有真正扣到 1 行的请求才成功，避免"先查再减"在并发下的超卖。售罄返回 409 并携带最新余量，前端据此刷新。</p>
+<p>多日预订与库存：按夜库存表 <code>room_inventory(listing_id, stay_date)</code> 记录每晚容量与占用，订单用 <code>booking_nights</code> 记录占用的夜晚。下单在单事务内按日期升序执行条件 UPDATE（SQLite 加 <code>BEGIN IMMEDIATE</code> 写锁，PostgreSQL 靠行级锁），任一晚不足整单回滚并返回 409（含冲突日期）；离店日不占当晚。取消回补全部占用夜，提前退房释放今天及之后的未住夜。订单状态机为待入住 → 已入住 → 已退房，另支持入住前取消与逾期未入住自动关闭，全部流转记录在事件时间线。</p>
 <p>智能客服：复用大模型客户端与工具循环，客服可查房源、余量、反馈并给方案，但只读不代订；会话存 SQLite 按用户隔离，用户输入作为数据防注入，无密钥时关键词降级离线可用。</p>
 """
 

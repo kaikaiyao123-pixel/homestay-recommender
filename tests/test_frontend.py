@@ -197,3 +197,20 @@ def test_forced_login_guard():
     # 退出后也应跳转登录页，不再停留为游客
     logout = html[html.index("logout-btn').addEventListener"):]
     assert "goLogin()" in logout[:400], "退出登录后应跳转登录页"
+
+
+def test_multiday_booking_and_order_actions_ui():
+    """多日预订与入住/退房 UI：日期区间、余量/总价、状态与操作按钮。"""
+    html = INDEX.read_text(encoding="utf-8")
+    for marker in [
+        "check-in", "check-out", "refreshAvailability", "/availability?check_in=",
+        "idempotency_key", "stay-total", "nightsBetween",
+        "ORDER_STATUS_LABELS", "can_check_in", "can_check_out", "can_cancel",
+        "data-order-action", "showOrderDetail", "runOrderAction",
+    ]:
+        assert marker in html, f"缺少多日预订/订单操作元素: {marker}"
+    # 订单列表与统计请求必须携带登录凭证，否则强制登录后查不到本人订单
+    orders_call = html[html.index("/api/orders?limit="):html.index("/api/orders?limit=") + 200]
+    assert "headers: authHeaders()" in orders_call, "订单列表请求缺少认证头"
+    stats_call = html[html.index("/api/orders/stats?client_id="):html.index("/api/orders/stats?client_id=") + 160]
+    assert "headers: authHeaders()" in stats_call, "订单统计请求缺少认证头"

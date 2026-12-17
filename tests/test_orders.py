@@ -1,6 +1,7 @@
 """订单列表测试：身份隔离、分页倒序、字段关联、统计与参数校验。"""
 
 import tempfile
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -8,6 +9,21 @@ from fastapi.testclient import TestClient
 
 from app import database
 from app.main import app
+
+
+def _dates():
+    today = database.today_local()
+    return today.isoformat(), (today + timedelta(days=1)).isoformat()
+
+
+def _dates():
+    today = database.today_local()
+    return today.isoformat(), (today + timedelta(days=1)).isoformat()
+
+
+def _dates():
+    today = database.today_local()
+    return today.isoformat(), (today + timedelta(days=1)).isoformat()
 
 
 @pytest.fixture
@@ -32,7 +48,10 @@ def book(client, listing_id, token=None, visitor_cookie=False):
     kwargs = {}
     if token:
         kwargs["headers"] = header(token)
-    return client.post("/api/bookings", json={"listing_id": listing_id}, **kwargs)
+    ci, co = _dates()
+    return client.post("/api/bookings", json={
+        "listing_id": listing_id, "check_in": ci, "check_out": co,
+    }, **kwargs)
 
 
 # ---- 身份隔离 ----
@@ -77,7 +96,8 @@ def test_forged_client_id_cannot_query_others(client):
 
 def test_self_reported_u_prefix_on_bookings_rejected(client):
     """无凭证时自报 u_ 前缀下单被拒（防串号写入）。"""
-    resp = client.post("/api/bookings", json={"listing_id": 6, "client_id": "u_2"})
+    ci, co = _dates()
+    resp = client.post("/api/bookings", json={"listing_id": 6, "check_in": ci, "check_out": co, "client_id": "u_2"})
     assert resp.status_code == 401
 
 
@@ -132,8 +152,11 @@ def test_legacy_booking_visible_in_orders(client):
     降级为 anonymous，导致"预订成功却看不到订单"。两端身份链现已对齐。
     """
     cid = "client-legacy-order-1"
-    resp = client.post("/api/bookings", json={"listing_id": 15, "client_id": cid})
-    assert resp.status_code == 200
+    ci, co = _dates()
+    resp = client.post("/api/bookings", json={
+        "listing_id": 15, "check_in": ci, "check_out": co, "client_id": cid,
+    })
+    assert resp.status_code == 201
     assert resp.json()["client_id"] == cid
 
     rows = client.get("/api/orders", params={"client_id": cid}).json()
@@ -147,7 +170,10 @@ def test_legacy_booking_visible_in_orders(client):
 
 def test_legacy_orders_isolated_by_client_id(client):
     """无凭证下不同 client_id 的订单互相隔离，传别人的 id 查不到。"""
-    client.post("/api/bookings", json={"listing_id": 16, "client_id": "client-legacy-A"})
+    ci, co = _dates()
+    client.post("/api/bookings", json={
+        "listing_id": 16, "check_in": ci, "check_out": co, "client_id": "client-legacy-A",
+    })
     assert client.get("/api/orders", params={"client_id": "client-legacy-A"}).json()["total"] == 1
     assert client.get("/api/orders", params={"client_id": "client-legacy-B"}).json()["total"] == 0
 

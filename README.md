@@ -14,6 +14,7 @@
 - **智能推荐**：基于内容匹配 + 规则加权（标签、目的地、价格、评分、人数），输出可解释的推荐理由
 - **房源浏览**：卡片列表、房源详情；卡片按房源标签展示内联 SVG 场景插画（海景/湖景/山景/古城/温泉/田园/默认），零外部依赖
 - **地图找房**：推荐结果支持「列表 / 地图」切换，基于腾讯地图 GL JS 展示 GCJ-02 近似坐标的价格气泡标记（内联 SVG），按所选日期显示余量并可点击标记查看详情或直接预订；未配置 Key 或 SDK 加载失败时自动提示并降级为列表视图
+- **房源图片与管理后台**：管理员在 `admin.html` 为房源批量上传照片、设封面、排序、删除；前台卡片/订单/地图使用封面图，详情弹窗展示图集，未上传或加载失败自动回退内联 SVG 插画
 - **反馈闭环**：收藏 / 跳过 / 不喜欢写入 SQLite，仅影响当前用户的推荐排序
 - **用户隔离**：反馈按登录身份隔离存储，不同用户互不干扰
 - **登录注册**：独立页面 `login.html`，支持登录/注册双模式与回跳；用户名密码注册/登录，JWT（HS256）凭证；身份由服务端从 token 解析，**不再信任请求体的 client_id**，杜绝冒充
@@ -38,7 +39,7 @@
 - 前端：原生 HTML/CSS/JS 单页（零构建；除地图按需加载腾讯官方 SDK 外无外部依赖），`config.js` 注入 API 基址与地图 Key
 - 认证：JWT（HS256）+ pbkdf2_hmac 加盐哈希（200000 轮）+ 恒定时间比较
 - 编排：Docker Compose 一键拉起 db + backend + frontend
-- 测试：pytest + FastAPI TestClient（272 项，含 CI 配置自检、鉴权越权矩阵、生产密钥强制、独立登录页自检、收银台自检、支付幂等与回调验签、地图找房与合规自检、JSON 解析容错、订单列表闭环、Docker 前端页面完整性）
+- 测试：pytest + FastAPI TestClient（298 项，含 CI 配置自检、鉴权越权矩阵、生产密钥强制、独立登录页自检、收银台自检、支付幂等与回调验签、地图找房与合规自检、JSON 解析容错、订单列表闭环、Docker 前端页面完整性）
 - CI：GitHub Actions，push/PR 时在 Python 3.11/3.12/3.13 三个版本自动跑测试
 
 ## 启动
@@ -86,7 +87,7 @@ http://localhost:8000
 pytest tests/ -q
 ```
 
-当前共 272 项测试，覆盖数据模型、推荐算法、API 接口、用户隔离、反馈幂等性、输入校验、冷启动降级、JWT 认证、鉴权防串号（越权矩阵）、生产密钥强制、游客迁移、模型层、大模型客户端、Agent Loop、库存并发预订、智能客服、PostgreSQL 时间戳迁移、多日预订与按夜库存、并发抢房与整单回滚、幂等重放、取消回补、入住/退房状态机、逾期未入住、订单越权隔离、旧数据迁移、在线支付（下单锁库存、Mock 支付成功/失败/重试、支付幂等、回调验签与金额校验、超时释放、待支付取消、已支付退款、支付与取消并发竞态、支付越权隔离）、地图找房（GCJ-02 坐标合法性、视野/标签/价格过滤、按日期余量、参数校验）、前端自检、强制登录自检、独立登录页自检、收银台自检、地图 UI 与合规自检、JSON 解析容错、订单列表闭环、CI 配置自检、Docker 前端页面完整性、作品集交付物自检。
+当前共 298 项测试，覆盖数据模型、推荐算法、API 接口、用户隔离、反馈幂等性、输入校验、冷启动降级、JWT 认证、鉴权防串号（越权矩阵）、生产密钥强制、游客迁移、模型层、大模型客户端、Agent Loop、库存并发预订、智能客服、PostgreSQL 时间戳迁移、多日预订与按夜库存、并发抢房与整单回滚、幂等重放、取消回补、入住/退房状态机、逾期未入住、订单越权隔离、旧数据迁移、在线支付（下单锁库存、Mock 支付成功/失败/重试、支付幂等、回调验签与金额校验、超时释放、待支付取消、已支付退款、支付与取消并发竞态、支付越权隔离）、地图找房（GCJ-02 坐标合法性、视野/标签/价格过滤、按日期余量、参数校验）、房源图片（纯标准库校验 JPG/PNG/WebP 魔数与尺寸、批量上传、管理员越权矩阵、封面唯一、排序/删除同步删文件、静态托管 nosniff）、管理后台页面自检与反向注入、前端自检、强制登录自检、独立登录页自检、收银台自检、地图 UI 与合规自检、JSON 解析容错、订单列表闭环、CI 配置自检、Docker 前端页面完整性、作品集交付物自检。
 
 ## API 一览
 
@@ -96,6 +97,8 @@ pytest tests/ -q
 | GET | `/api/listings` | 房源列表（支持 `destination`、`tag` 筛选） |
 | GET | `/api/map/listings` | 地图找房标记：返回带 GCJ-02 近似坐标的房源，支持 `destination`/`tags`（逗号分隔且全部命中）/`price_min`/`price_max`/`bounds`（`min_lat,max_lat,min_lng,max_lng`）/`check_in`/`check_out`，按所选日期区间最小余量返回 |
 | GET | `/api/listings/{id}` | 房源详情 |
+| GET | `/api/listings/{id}/images` | 房源图片列表（按展示顺序，含封面标记） |
+| GET | `/uploads/{filename}` | 上传图片静态访问（`nosniff` + 缓存头） |
 | GET | `/api/tags` | 标签词表 |
 | GET | `/api/destinations` | 目的地列表 |
 | POST | `/api/register` | 注册并签发 JWT（可带 `guest_client_id` 迁移反馈） |
@@ -117,6 +120,12 @@ pytest tests/ -q
 | GET | `/api/bookings/count` | 预订流水条数（可按 `listing_id` 过滤） |
 | POST | `/api/chat` | 智能客服对话，返回 `reply`/`session_id`/`mode`/`tools_used` |
 | GET | `/api/chat/history` | 读取客服会话历史（需 `session_id` + `client_id`，按身份隔离） |
+| GET | `/api/admin/listings` | **管理员**：房源列表 + 图片数量与封面缩略图 |
+| GET | `/api/admin/listings/{id}/images` | **管理员**：房源图片管理列表 |
+| POST | `/api/admin/listings/{id}/images` | **管理员**：`multipart/form-data` 批量上传（单次 ≤ 10 张），返回新记录与逐文件错误 |
+| PATCH | `/api/admin/images/{image_id}` | **管理员**：设为封面（同房源其它图片自动取消封面） |
+| PUT | `/api/admin/listings/{id}/images/order` | **管理员**：批量排序（须包含该房源全部图片 id） |
+| DELETE | `/api/admin/images/{image_id}` | **管理员**：删除记录与磁盘文件，删封面后自动顺延 |
 | POST | `/api/feedback` | 记录反馈（身份以 token 为准） |
 | GET | `/api/feedback` | 查看反馈（带 token 查当前用户，否则按 `client_id`） |
 
@@ -178,6 +187,31 @@ Docker Compose 部署时，backend 服务会从 `.env` 读取上述四个 `LLM_*
 - **退款**：待支付订单取消直接关闭支付单并释放库存；已支付订单在入住日前取消全额退款（Mock 即时 `paid → refunded`）并释放库存，入住当天及之后不可取消。
 - **可插拔网关**：`PAYMENT_PROVIDER=mock` 时注册模拟支付接口；切到真实网关后 `/pay` 自动禁用，仅回调接口生效。相关环境变量：`PAYMENT_PROVIDER`、`PAYMENT_TIMEOUT_MINUTES`、`PAYMENT_CURRENCY`、`MOCK_PAYMENT_SECRET`。
 
+## 管理后台与房源图片
+
+管理员账号由 `.env` 自动创建，**仓库不包含任何默认口令**：
+
+1. 在项目根目录 `.env` 中设置 `ADMIN_USERNAME`（例如 `admin`）与 `ADMIN_PASSWORD`（至少 8 位）；
+2. 执行 `docker compose up -d backend frontend` 重建容器（启动时若用户不存在则创建并置 `is_admin=1`；已存在则只提升标记，不改密码）；
+3. 用该账号在登录页登录，主页顶部会出现「管理后台」入口；非管理员访问 `admin.html` 会被拦下并返回首页。
+
+后台功能：左侧房源列表可搜索标题/目的地；右侧为所选房源的图片网格，支持多选上传（前端先校验类型与 5MB 限制）、设封面、上移/下移排序、删除（二次确认），并显示原文件名、尺寸与文件大小。前台推荐卡片、订单卡片、地图卡片自动使用封面图，详情弹窗展示主图 + 缩略图图集；未上传图片或图片加载失败时回退到原有的内联 SVG 场景插画。
+
+上传规格与安全边界：
+
+| 项 | 规格 |
+|---|---|
+| 格式 | 仅 JPG / PNG / WebP；用**文件头魔数与结构**判定（JPEG SOF、PNG IHDR、WebP VP8/VP8L/VP8X 解析尺寸），不信任扩展名与 `Content-Type`；拒绝 SVG |
+| 大小 / 数量 | 单文件 ≤ 5MB，单次 ≤ 10 张，单房源 ≤ 12 张（超限 413/422） |
+| 依赖 | **不新增依赖**：`app/images.py` 用纯标准库解析 multipart 与图片结构，无需 `python-multipart` / Pillow；原样存储，不重编码 |
+| 文件名 | 服务端 `uuid4` 生成，原文件名只用于展示；读写均做 `basename`/扩展名白名单校验，杜绝路径穿越 |
+| 存储 | `listing_images` 表记录元数据，文件落在 `uploads` 命名卷（Docker），Nginx 把 `/uploads/` 反代到后端，容器重建不丢图 |
+| 一致性 | 入库失败回滚并删除已写文件；删除记录同步删磁盘文件；删除封面自动把下一张设为封面 |
+| 响应头 | `X-Content-Type-Options: nosniff` + `Cache-Control: public, max-age=86400` |
+| 权限 | 所有 `/api/admin/*` 均要求有效 JWT 且 `is_admin=1`（未登录 401 / 普通用户 403）；公开只读接口无需登录 |
+
+相关环境变量（均见 `.env.example`）：`ADMIN_USERNAME`、`ADMIN_PASSWORD`、`UPLOAD_DIR`（本地开发时指定上传目录，默认 `./uploads`；Docker 下由 `docker-compose.yml` 固定为 `/app/uploads`）。备份只需备份 `uploads` 卷与 `listing_images` 表。
+
 ## 地图找房（腾讯地图 GL JS）
 
 推荐结果区右上角可切换「列表 / 地图」。地图使用**腾讯位置服务 JavaScript API GL**（合规白名单地图源），坐标统一为 **GCJ-02**，40 条房源坐标为所在村镇/景区中心的近似值（约 100m 级）。价格气泡图标为内联 SVG（`data:image/svg+xml`），不引用任何外部图片；点击标记可查看所选日期余量、总价，并直接查看详情或预订（复用现有下单与收银台流程）。未配置 Key 或 SDK 加载失败时，页面会提示并自动切回列表视图，不影响其他功能。
@@ -224,7 +258,7 @@ Docker Compose 部署时，backend 服务会从 `.env` 读取上述四个 `LLM_*
 
 ## 项目亮点（作品集）
 
-- **完整的工程闭环**：每个功能模块独立 commit + 配套测试，共 58 个 commit，272 项测试全绿
+- **完整的工程闭环**：每个功能模块独立 commit + 配套测试，共 59 个 commit，298 项测试全绿
 - **支付闭环**：Mock 收银台 + 可插拔 Provider，覆盖下单锁库存、15 分钟超时释放、支付幂等、回调验签与金额校验、取消退款与支付/取消并发竞态
 - **地图找房**：腾讯地图 GL JS 合规接入 + GCJ-02 近似坐标 + 内联 SVG 价格气泡，按日期显示余量并支持标记直接预订，无 Key 自动降级列表视图
 - **可审计的 AI 决策**：Agent loop 逐轮记录思考与工具观察，真实大模型与离线降级两条路径共用同一套循环，异常一律降级不 500

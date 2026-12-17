@@ -45,6 +45,14 @@ button.submit:disabled { opacity: .6; cursor: not-allowed; }
 .card { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: #fff; display: flex; flex-direction: column; }
 .card-img { height: 120px; cursor: pointer; overflow: hidden; }
 .card-img svg { display: block; width: 100%; height: 100%; }
+.card-img img.card-photo { display: block; width: 100%; height: 100%; object-fit: cover; }
+.gallery-main { height: 200px; border-radius: 8px; overflow: hidden; margin-bottom: 8px; background: #f1f5f9; }
+.gallery-main img.card-photo { width: 100%; height: 100%; object-fit: cover; }
+.gallery-main svg { width: 100%; height: 100%; display: block; }
+.gallery-thumbs { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 14px; }
+.gallery-thumbs img { width: 56px; height: 42px; flex: none; object-fit: cover; border-radius: 6px; cursor: pointer; border: 2px solid transparent; }
+.gallery-thumbs img.active { border-color: var(--primary); }
+.map-card-photo { height: 92px; border-radius: 8px; margin-bottom: 8px; }
 .card-body { padding: 16px; flex: 1; display: flex; flex-direction: column; }
 .card-body h3 { margin: 0 0 6px; font-size: 15px; }
 .loc { color: var(--muted); font-size: 12px; margin: 0 0 4px; }
@@ -163,6 +171,7 @@ button.submit.ai:hover { background: #6d28d9; }
     <button type="button" class="auth-btn ghost" id="orders-open">我的订单</button>
     <a href="login.html?mode=login" class="auth-btn" id="login-open">登录</a>
     <a href="login.html?mode=register" class="auth-btn ghost" id="register-open">注册</a>
+    <a href="admin.html" class="auth-btn ghost" id="admin-open" hidden>管理后台</a>
     <button type="button" class="auth-btn ghost" id="logout-btn" hidden>退出</button>
   </div>
   <h1>民宿房源智能推荐</h1>
@@ -387,6 +396,57 @@ function illustrationFor(tags) {
   return scene;
 }
 
+// 管理员上传的真实照片：有封面则展示照片，加载失败自动回退到内联 SVG 插画。
+function coverHtml(url, tags, alt) {
+  if (!url) return illustrationFor(tags);
+  return '<img class="card-photo" src="' + escapeHtml(API_BASE + url) +
+    '" alt="' + escapeHtml(alt || '房源照片') + '" loading="lazy" data-photo-fallback="' +
+    escapeHtml((tags || []).join(',')) + '">';
+}
+
+// img 的 error 事件不冒泡，用捕获阶段全局委托覆盖卡片/图集/订单/地图所有位置。
+document.addEventListener('error', function (e) {
+  const img = e.target;
+  if (!img || img.tagName !== 'IMG' || !img.hasAttribute('data-photo-fallback')) return;
+  const box = img.parentElement;
+  if (box) {
+    const tags = (img.getAttribute('data-photo-fallback') || '').split(',').filter(Boolean);
+    box.innerHTML = illustrationFor(tags);
+  }
+}, true);
+
+function galleryHtml(images, tags, title) {
+  const list = images || [];
+  if (!list.length) {
+    return '<div class="card-img" style="height:160px;border-radius:8px;margin-bottom:16px">' +
+      illustrationFor(tags) + '</div>';
+  }
+  const thumbs = list.length > 1
+    ? '<div class="gallery-thumbs">' + list.map(function (im, i) {
+        return '<img src="' + escapeHtml(API_BASE + im.url) + '" alt="房源照片 ' + (i + 1) +
+          '" data-gallery-index="' + i + '" class="' + (i === 0 ? 'active' : '') + '">';
+      }).join('') + '</div>'
+    : '';
+  return '<div class="gallery-main" id="gallery-main">' +
+    coverHtml(list[0].url, tags, title) + '</div>' + thumbs;
+}
+
+function bindGallery(images, tags, title) {
+  const box = document.getElementById('gallery-main');
+  if (!box) return;
+  document.querySelectorAll('[data-gallery-index]').forEach(function (el) {
+    el.addEventListener('click', function () {
+      const im = (images || [])[Number(el.dataset.galleryIndex)];
+      if (!im) return;
+      box.innerHTML = coverHtml(im.url, tags, title);
+      document.querySelectorAll('[data-gallery-index]').forEach(function (x) {
+        x.classList.remove('active');
+      });
+      el.classList.add('active');
+    });
+  });
+}
+
 const seaScene = '<svg viewBox="0 0 280 120" xmlns="http://www.w3.org/2000/svg"><rect width="280" height="120" fill="#bae6fd"/><circle cx="220" cy="30" r="16" fill="#fde68a"/><path d="M0 70 Q70 62 140 70 T280 70 L280 120 L0 120Z" fill="#38bdf8"/><path d="M0 85 Q70 78 140 85 T280 85 L280 120 L0 120Z" fill="#0284c7"/><path d="M40 70 L40 48 L64 34 L88 48 L88 70Z" fill="#fff"/><rect x="52" y="52" width="24" height="18" fill="#fb7185"/><path d="M150 70 Q170 55 190 70" fill="none" stroke="#fff" stroke-width="2"/></svg>';
 const lakeScene = '<svg viewBox="0 0 280 120" xmlns="http://www.w3.org/2000/svg"><rect width="280" height="120" fill="#e0f2fe"/><path d="M0 60 L50 30 L90 60Z" fill="#94a3b8"/><path d="M60 60 L120 22 L180 60Z" fill="#64748b"/><rect y="60" width="280" height="60" fill="#7dd3fc"/><path d="M60 60 L120 22 L180 60Z" fill="#475569" opacity=".35" transform="translate(0,120) scale(1,-1)"/><circle cx="230" cy="34" r="14" fill="#fde68a"/></svg>';
 const mountainScene = '<svg viewBox="0 0 280 120" xmlns="http://www.w3.org/2000/svg"><rect width="280" height="120" fill="#dbeafe"/><circle cx="60" cy="28" r="13" fill="#fff"/><path d="M0 120 L80 30 L160 120Z" fill="#64748b"/><path d="M90 120 L180 20 L280 120Z" fill="#475569"/><path d="M60 55 L80 30 L100 55 L80 45Z" fill="#f8fafc"/><path d="M160 48 L180 20 L200 48 L180 38Z" fill="#f8fafc"/><rect y="100" width="280" height="20" fill="#166534"/></svg>';
@@ -430,6 +490,7 @@ function updateAuthBar() {
   document.getElementById('login-open').hidden = loggedIn;
   document.getElementById('register-open').hidden = loggedIn;
   document.getElementById('logout-btn').hidden = !loggedIn;
+  document.getElementById('admin-open').hidden = !loggedIn || !window.__IS_ADMIN__;
 }
 
 function escapeHtml(value) {
@@ -564,7 +625,7 @@ function renderResults(items) {
       return '<span class="reason">' + escapeHtml(r) + '</span>';
     }).join('');
     card.innerHTML =
-      '<div class="card-img">' + illustrationFor(listing.tags) + '</div>' +
+      '<div class="card-img">' + coverHtml(listing.cover_url, listing.tags, listing.title) + '</div>' +
       '<div class="card-body">' +
         '<h3>' + escapeHtml(listing.title) + '</h3>' +
         '<p class="loc">' + escapeHtml(listing.location) + ' · 评分 ' + listing.rating + '</p>' +
@@ -850,6 +911,7 @@ function renderMapCard() {
   card.hidden = false;
   card.innerHTML =
     '<button type="button" class="map-card-close" aria-label="关闭">&times;</button>' +
+    '<div class="card-img map-card-photo">' + coverHtml(item.cover_url, item.tags, item.title) + '</div>' +
     '<h4>' + escapeHtml(item.title) + '</h4>' +
     '<p class="map-card-meta">' + escapeHtml(item.location) + ' · 评分 ' + item.rating + '</p>' +
     '<p class="map-card-meta">¥' + item.price_per_night + '/晚 · 所选日期剩余 ' + item.available_rooms + ' 间 · 共 ' + nights + ' 晚</p>' +
@@ -913,7 +975,7 @@ async function loadOrders() {
         ? '<p class="order-hold">请在 ' + formatBookedAt(order.hold_expires_at) + ' 前完成支付，超时自动释放房间</p>'
         : '';
       return '<div class="order-card">' +
-        '<div class="card-img" data-detail-id="' + order.listing_id + '">' + illustrationFor(order.tags) + '</div>' +
+        '<div class="card-img" data-detail-id="' + order.listing_id + '">' + coverHtml(order.cover_url, order.tags, order.title) + '</div>' +
         '<div class="order-meta">' +
           '<h4 title="' + escapeHtml(order.title) + '">' + escapeHtml(order.title) +
             '<span class="status-badge st-' + escapeHtml(order.status) + '">' + escapeHtml(statusLabel) + '</span></h4>' +
@@ -1048,7 +1110,7 @@ async function showDetail(id) {
     } catch (e) { /* 忽略查询失败 */ }
   }
   document.getElementById('modal-body').innerHTML =
-    '<div class="card-img" style="height:160px;border-radius:8px;margin-bottom:16px">' + illustrationFor(listing.tags) + '</div>' +
+    galleryHtml(listing.images, listing.tags, listing.title) +
     '<h2>' + escapeHtml(listing.title) + '</h2>' +
     '<p>' + escapeHtml(listing.location) + ' · ¥' + listing.price_per_night + '/晚 · 评分 ' + listing.rating + '</p>' +
     '<p>剩余 <b style="color:#b45309">' + listing.available_rooms + '</b> 间可订</p>' +
@@ -1057,6 +1119,7 @@ async function showDetail(id) {
     '<p>标签：' + escapeHtml(listing.tags.join('、')) + '</p>' +
     '<p>可住 ' + listing.max_guests + ' 人 · ' + listing.bedrooms + ' 室</p>';
   document.getElementById('modal').hidden = false;
+  bindGallery(listing.images || [], listing.tags, listing.title);
 }
 
 function buildPayload() {
@@ -1253,6 +1316,8 @@ async function bootstrap() {
   try {
     const me = await fetch('/api/me', { headers: authHeaders() });
     if (!me.ok) return;  // 401 已由 fetch 包装清理 token 并跳转登录页
+    window.__IS_ADMIN__ = !!(await me.json()).is_admin;
+    updateAuthBar();
   } catch (e) { /* 后端不可达时仍尝试加载，由页面给出可读提示 */ }
   loadOptions();
   restoreChatHistory();

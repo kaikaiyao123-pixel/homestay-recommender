@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>管理后台 · 房源图片管理</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%232563eb'/%3E%3Cpath d='M12 30 32 14l20 16v20a4 4 0 0 1-4 4H16a4 4 0 0 1-4-4z' fill='white'/%3E%3Cpath d='M26 54V38h12v16' fill='%232563eb'/%3E%3C/svg%3E">
+<script src="/config.js"></script>
+<style>
+:root {
+  --bg: #f5f7fa; --surface: #ffffff; --primary: #2563eb; --primary-dark: #1d4ed8;
+  --text: #1f2937; --muted: #6b7280; --border: #e5e7eb; --danger: #dc2626; --ok: #059669;
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); }
+header { background: var(--primary); color: #fff; padding: 16px 24px; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+header h1 { margin: 0; font-size: 18px; font-weight: 600; }
+header .spacer { flex: 1; }
+header .who { font-size: 13px; opacity: .9; }
+header a, header button { font-size: 13px; color: #fff; text-decoration: none; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.35); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+header a:hover, header button:hover { background: rgba(255,255,255,.26); }
+main { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 18px; padding: 20px 24px; align-items: start; }
+@media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; box-shadow: 0 2px 10px rgba(31,41,55,.04); }
+.panel h2 { margin: 0 0 14px; font-size: 16px; }
+.search { width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; margin-bottom: 12px; }
+.listing-list { max-height: 68vh; overflow-y: auto; }
+.listing-item { display: flex; gap: 10px; align-items: center; padding: 9px; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 8px; cursor: pointer; }
+.listing-item:hover { border-color: var(--primary); }
+.listing-item.active { border-color: var(--primary); background: #eff6ff; }
+.thumb { width: 48px; height: 42px; flex: none; border-radius: 6px; overflow: hidden; background: #e0e7ff; }
+.thumb img, .thumb svg { width: 100%; height: 100%; display: block; object-fit: cover; }
+.listing-item .info { min-width: 0; }
+.listing-item .info b { display: block; font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.listing-item .info span { font-size: 11px; color: var(--muted); }
+.editor-title { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.editor-title h2 { margin: 0; }
+.meta { color: var(--muted); font-size: 13px; margin: 6px 0 16px; }
+.upload-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.upload-row input[type=file] { font-size: 13px; max-width: 100%; }
+button { font-family: inherit; }
+.btn { border: 1px solid var(--border); background: #fff; color: var(--text); border-radius: 7px; padding: 8px 14px; font-size: 13px; cursor: pointer; }
+.btn:hover:not(:disabled) { border-color: var(--primary); color: var(--primary); }
+.btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.btn.primary:hover:not(:disabled) { background: var(--primary-dark); }
+.btn.danger { color: var(--danger); }
+.btn:disabled { opacity: .55; cursor: not-allowed; }
+.hint { color: var(--muted); font-size: 12px; margin: 10px 0; }
+.notice { font-size: 13px; border-radius: 8px; padding: 9px 12px; margin: 10px 0; }
+.notice[hidden] { display: none; }
+.notice.ok { background: #ecfdf5; color: var(--ok); }
+.notice.err { background: #fef2f2; color: var(--danger); }
+.image-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-top: 14px; }
+.image-card { border: 1px solid var(--border); border-radius: 9px; overflow: hidden; position: relative; }
+.image-card.cover { border-color: var(--primary); }
+.image-card .photo { height: 118px; background: #eef2ff; }
+.image-card .photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.image-card .badge { position: absolute; top: 8px; left: 8px; background: var(--primary); color: #fff; font-size: 11px; padding: 3px 8px; border-radius: 999px; }
+.image-card .body { padding: 9px 10px; }
+.image-card .name { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.image-card .dims { font-size: 11px; color: var(--muted); margin: 3px 0 8px; }
+.image-card .ops { display: flex; flex-wrap: wrap; gap: 5px; }
+.image-card .ops .btn { padding: 4px 8px; font-size: 11px; }
+.empty { color: var(--muted); font-size: 14px; padding: 40px 0; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>房源图片管理后台</h1>
+  <span class="spacer"></span>
+  <span class="who" id="who"></span>
+  <a href="index.html">返回首页</a>
+  <button type="button" id="logout-btn">退出</button>
+</header>
+<main>
+  <aside class="panel list-pane">
+    <h2>房源列表</h2>
+    <input type="search" class="search" id="listing-search" placeholder="搜索标题或目的地">
+    <div class="listing-list" id="listing-list"></div>
+  </aside>
+  <section class="panel edit-pane">
+    <div class="empty" id="editor-empty">请从左侧选择一套房源，开始管理图片</div>
+    <div id="editor" hidden>
+      <div class="editor-title"><h2 id="editor-title"></h2></div>
+      <p class="meta" id="editor-meta"></p>
+      <div class="upload-row">
+        <input type="file" id="file-input" multiple accept="image/jpeg,image/png,image/webp">
+        <button type="button" class="btn primary" id="upload-btn">上传所选图片</button>
+      </div>
+      <p class="hint">支持 JPG / PNG / WebP，单张不超过 5MB；单次最多 10 张，每个房源最多 12 张。第一张自动成为封面。</p>
+      <p class="notice" id="notice" hidden></p>
+      <div class="image-grid" id="image-grid"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+// 管理后台：零框架、零外部依赖；所有管理接口都要求管理员 JWT。
+const API_BASE = (typeof window.__API_BASE__ === 'string' ? window.__API_BASE__ : '').replace(/\/$/, '');
+const _nativeFetch = window.fetch.bind(window);
+window.fetch = async function (input, init) {
+  if (typeof input === 'string' && input.indexOf('/api/') === 0) input = API_BASE + input;
+  init = init || {};
+  init.credentials = 'include';
+  const resp = await _nativeFetch(input, init);
+  if (resp.status === 401) {
+    window.localStorage.removeItem('homestay_token');
+    window.location.replace('login.html?mode=login&next=' + encodeURIComponent('admin.html'));
+  }
+  return resp;
+};
+
+function authHeaders() {
+  const token = window.localStorage.getItem('homestay_token') || '';
+  return token ? { 'Authorization': 'Bearer ' + token } : {};
+}
+function escapeHtml(value) {
+  return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+function asset(url) { return API_BASE + url; }
+function placeholder() {
+  return '<svg viewBox="0 0 120 90" xmlns="http://www.w3.org/2000/svg"><rect width="120" height="90" fill="#e0e7ff"/><path d="M35 60 60 38 85 60Z" fill="#a5b4fc"/><rect x="35" y="60" width="50" height="20" fill="#c7d2fe"/></svg>';
+}
+function showNotice(text, kind) {
+  const box = document.getElementById('notice');
+  box.textContent = text;
+  box.className = 'notice ' + (kind || 'ok');
+  box.hidden = !text;
+}
+
+let allListings = [];
+let currentListing = null;
+let currentImages = [];
+
+async function api(path, options) {
+  const resp = await fetch(path, Object.assign({ headers: authHeaders() }, options || {}));
+  let data = null;
+  try { data = await resp.json(); } catch (e) { /* 非 JSON 响应由下方统一报错 */ }
+  if (!resp.ok) {
+    const detail = data && data.detail;
+    throw new Error(typeof detail === 'string' ? detail : (detail && detail.message) || '请求失败（' + resp.status + '）');
+  }
+  return data;
+}
+
+async function bootstrap() {
+  if (!window.localStorage.getItem('homestay_token')) {
+    window.location.replace('login.html?mode=login&next=' + encodeURIComponent('admin.html'));
+    return;
+  }
+  try {
+    const me = await api('/api/me');
+    if (!me.is_admin) {
+      showNotice('当前账号不是管理员，即将返回首页', 'err');
+      document.getElementById('editor').hidden = true;
+      setTimeout(function () { window.location.replace('index.html'); }, 1500);
+      return;
+    }
+    document.getElementById('who').textContent = '管理员 · ' + (me.client_id || '');
+    await loadListings();
+  } catch (e) {
+    showNotice(e.message || '加载失败', 'err');
+  }
+}
+
+async function loadListings() {
+  const data = await api('/api/admin/listings');
+  allListings = data.items || [];
+  renderListings();
+}
+
+function renderListings() {
+  const kw = document.getElementById('listing-search').value.trim().toLowerCase();
+  const list = allListings.filter(function (it) {
+    return !kw || (it.title + it.location).toLowerCase().indexOf(kw) !== -1;
+  });
+  document.getElementById('listing-list').innerHTML = list.length
+    ? list.map(function (it) {
+        const thumb = it.cover_url
+          ? '<img src="' + escapeHtml(asset(it.cover_url)) + '" alt="">'
+          : placeholder();
+        return '<div class="listing-item' + (currentListing && currentListing.id === it.id ? ' active' : '') +
+          '" data-listing-id="' + it.id + '">' +
+          '<div class="thumb">' + thumb + '</div>' +
+          '<div class="info"><b>' + escapeHtml(it.title) + '</b>' +
+          '<span>' + escapeHtml(it.location) + ' · ' + it.image_count + ' 张图片</span></div>' +
+          '</div>';
+      }).join('')
+    : '<div class="empty">没有匹配的房源</div>';
+  document.querySelectorAll('[data-listing-id]').forEach(function (el) {
+    el.addEventListener('click', function () { selectListing(Number(el.dataset.listingId)); });
+  });
+}
+
+async function selectListing(id) {
+  const item = allListings.find(function (x) { return x.id === id; });
+  if (!item) return;
+  currentListing = item;
+  document.getElementById('editor-empty').hidden = true;
+  document.getElementById('editor').hidden = false;
+  document.getElementById('editor-title').textContent = item.title;
+  document.getElementById('editor-meta').textContent =
+    item.location + ' · ¥' + item.price_per_night + '/晚 · 标签：' + (item.tags || []).join('、');
+  renderListings();
+  await loadImages();
+}
+
+async function loadImages() {
+  if (!currentListing) return;
+  try {
+    const data = await api('/api/admin/listings/' + currentListing.id + '/images');
+    currentImages = data.items || [];
+    renderImages();
+  } catch (e) { showNotice(e.message, 'err'); }
+}
+
+function renderImages() {
+  const grid = document.getElementById('image-grid');
+  if (!currentImages.length) {
+    grid.innerHTML = '<div class="empty">该房源还没有图片，上传第一张即可作为封面</div>';
+    return;
+  }
+  grid.innerHTML = currentImages.map(function (im, index) {
+    const size = im.size_bytes >= 1024 * 1024
+      ? (im.size_bytes / 1024 / 1024).toFixed(1) + ' MB'
+      : Math.max(1, Math.round(im.size_bytes / 1024)) + ' KB';
+    return '<div class="image-card' + (im.is_cover ? ' cover' : '') + '">' +
+      (im.is_cover ? '<span class="badge">封面</span>' : '') +
+      '<div class="photo"><img src="' + escapeHtml(asset(im.url)) + '" alt="' + escapeHtml(im.original_name) + '"></div>' +
+      '<div class="body">' +
+        '<div class="name" title="' + escapeHtml(im.original_name) + '">' + escapeHtml(im.original_name || '图片') + '</div>' +
+        '<div class="dims">' + im.width + '×' + im.height + ' · ' + size + '</div>' +
+        '<div class="ops">' +
+          '<button type="button" class="btn" data-img-op="up" data-img-id="' + im.id + '"' + (index === 0 ? ' disabled' : '') + '>上移</button>' +
+          '<button type="button" class="btn" data-img-op="down" data-img-id="' + im.id + '"' + (index === currentImages.length - 1 ? ' disabled' : '') + '>下移</button>' +
+          '<button type="button" class="btn" data-img-op="cover" data-img-id="' + im.id + '"' + (im.is_cover ? ' disabled' : '') + '>设封面</button>' +
+          '<button type="button" class="btn danger" data-img-op="delete" data-img-id="' + im.id + '">删除</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }).join('');
+  grid.querySelectorAll('[data-img-op]').forEach(function (el) {
+    el.addEventListener('click', function () {
+      const id = Number(el.dataset.imgId);
+      const op = el.dataset.imgOp;
+      if (op === 'up') moveImage(id, -1);
+      else if (op === 'down') moveImage(id, 1);
+      else if (op === 'cover') setCover(id);
+      else if (op === 'delete') removeImage(id);
+    });
+  });
+}
+
+async function uploadFiles() {
+  const input = document.getElementById('file-input');
+  const files = Array.from(input.files || []);
+  if (!currentListing) { showNotice('请先选择房源', 'err'); return; }
+  if (!files.length) { showNotice('请先选择图片文件', 'err'); return; }
+  if (files.length > 10) { showNotice('单次最多上传 10 张', 'err'); return; }
+  const allowed = ['image/jpeg', 'image/png', 'image/webp'];
+  for (const f of files) {
+    if (allowed.indexOf(f.type) === -1) { showNotice(f.name + '：仅支持 JPG / PNG / WebP', 'err'); return; }
+    if (f.size > 5 * 1024 * 1024) { showNotice(f.name + '：超过 5MB 限制', 'err'); return; }
+  }
+  const btn = document.getElementById('upload-btn');
+  btn.disabled = true;
+  btn.textContent = '上传中...';
+  const form = new FormData();
+  files.forEach(function (f) { form.append('files', f, f.name); });
+  try {
+    const data = await api('/api/admin/listings/' + currentListing.id + '/images', {
+      method: 'POST', body: form, headers: authHeaders()
+    });
+    const parts = ['成功上传 ' + (data.created || []).length + ' 张'];
+    (data.errors || []).forEach(function (e) { parts.push(e.file + '：' + e.message); });
+    showNotice(parts.join('；'), (data.errors && data.errors.length) ? 'err' : 'ok');
+    input.value = '';
+    await loadImages();
+    await loadListings();
+  } catch (e) {
+    showNotice(e.message, 'err');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '上传所选图片';
+  }
+}
+
+async function setCover(id) {
+  try {
+    await api('/api/admin/images/' + id, {
+      method: 'PATCH', headers: Object.assign({ 'Content-Type': 'application/json' }, authHeaders()),
+      body: JSON.stringify({ is_cover: true })
+    });
+    showNotice('已设为封面', 'ok');
+    await loadImages();
+    await loadListings();
+  } catch (e) { showNotice(e.message, 'err'); }
+}
+
+async function moveImage(id, delta) {
+  const idx = currentImages.findIndex(function (x) { return x.id === id; });
+  const target = idx + delta;
+  if (idx < 0 || target < 0 || target >= currentImages.length) return;
+  const ids = currentImages.map(function (x) { return x.id; });
+  const tmp = ids[idx]; ids[idx] = ids[target]; ids[target] = tmp;
+  try {
+    await api('/api/admin/listings/' + currentListing.id + '/images/order', {
+      method: 'PUT', headers: Object.assign({ 'Content-Type': 'application/json' }, authHeaders()),
+      body: JSON.stringify({ ids: ids })
+    });
+    showNotice('顺序已更新', 'ok');
+    await loadImages();
+  } catch (e) { showNotice(e.message, 'err'); }
+}
+
+async function removeImage(id) {
+  const im = currentImages.find(function (x) { return x.id === id; });
+  if (!window.confirm('确定删除「' + (im ? im.original_name : '该图片') + '」？删除后无法恢复。')) return;
+  try {
+    await api('/api/admin/images/' + id, { method: 'DELETE' });
+    showNotice('图片已删除', 'ok');
+    await loadImages();
+    await loadListings();
+  } catch (e) { showNotice(e.message, 'err'); }
+}
+
+document.getElementById('upload-btn').addEventListener('click', uploadFiles);
+document.getElementById('listing-search').addEventListener('input', renderListings);
+document.getElementById('logout-btn').addEventListener('click', function () {
+  window.localStorage.removeItem('homestay_token');
+  window.location.replace('login.html?mode=login');
+});
+bootstrap();
+</script>
+</body>
+</html>

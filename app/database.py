@@ -207,6 +207,8 @@ def init_db() -> None:
                 created_at BIGINT NOT NULL DEFAULT 0
             )
         """.format(integer_primary_key=integer_primary_key))
+        # 管理员标记：老库通过幂等 introspection 补列
+        _ensure_columns(conn, "users", {"is_admin": "INTEGER NOT NULL DEFAULT 0"})
         _exec(conn, """
             CREATE TABLE IF NOT EXISTS feedback (
                 id {integer_primary_key},
@@ -377,6 +379,23 @@ def init_db() -> None:
                 created_at BIGINT NOT NULL DEFAULT 0
             )
         """.format(integer_primary_key=integer_primary_key))
+        # 房源图片：种子房源只读，上传的图片单独存表，避免改动房源数据结构
+        _exec(conn, """
+            CREATE TABLE IF NOT EXISTS listing_images (
+                id {integer_primary_key},
+                listing_id INTEGER NOT NULL,
+                filename TEXT NOT NULL UNIQUE,
+                width INTEGER NOT NULL DEFAULT 0,
+                height INTEGER NOT NULL DEFAULT 0,
+                size_bytes INTEGER NOT NULL DEFAULT 0,
+                original_name TEXT NOT NULL DEFAULT '',
+                is_cover INTEGER NOT NULL DEFAULT 0,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                uploaded_by INTEGER NOT NULL DEFAULT 0,
+                created_at BIGINT NOT NULL DEFAULT 0
+            )
+        """.format(integer_primary_key=integer_primary_key))
+        _exec(conn, "CREATE INDEX IF NOT EXISTS idx_listing_images_listing ON listing_images(listing_id, sort_order, id)")
         _exec(conn, "CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON chat_messages(session_id, id)")
         _backfill_legacy_bookings(conn)
         _exec(conn, "CREATE UNIQUE INDEX IF NOT EXISTS idx_bookings_code ON bookings(code)")
@@ -1421,3 +1440,178 @@ def load_chat_history(session_id: str, limit: int = 20) -> list[dict]:
             ) ORDER BY id ASC
         """, {"sid": session_id, "lim": limit}).fetchall()
     return [{"role": r[0], "content": r[1]} for r in rows]
+
+
+# ---------------------------------------------------------------- 管理员与房源图片
+
+def is_admin_user(user_id: int) -> bool:
+    """查询用户是否为管理员。"""
+    init_db()
+    with _conn() as conn:
+        row = _exec(conn, "SELECT is_admin FROM users WHERE id = :uid", {"uid": user_id}).fetchone()
+    return bool(row and int(row[0]) == 1)
+
+
+def ensure_admin_user(username: str, password_hash: str) -> int | None:
+    """启动时按环境变量自动创建/提升管理员，返回 user_id。
+
+    用户不存在则创建并置 is_admin=1；已存在则只提升标记，不改密码。
+    这样 .env 改密码不会让已有账号被意外重置，也不会产生弱默认口令。
+    """
+    init_db()
+    uid = None
+    with _conn() as conn:
+        row = _exec(conn, "SELECT id FROM users WHERE username = :u", {"u": username}).fetchone()
+        if row is None:
+            result = conn.execute(text(
+                "INSERT INTO users (username, password_hash, created_at, is_admin) "
+                "VALUES (:u, :p, :ts, 1) RETURNING id"
+            ), {"u": username, "p": password_hash, "ts": time.time_ns()})
+            uid = int(result.fetchone()[0])
+        else:
+            uid = int(row[0])
+            _exec(conn, "UPDATE users SET is_admin = 1 WHERE id = :uid", {"uid": uid})
+    return uid
+
+
+def _image_to_dict(row) -> dict:
+    m = row._mapping
+    filename = str(m["filename"])
+    return {
+        "id": int(m["id"]),
+        "listing_id": int(m["listing_id"]),
+        "filename": filename,
+        "url": "/uploads/" + filename,
+        "width": int(m["width"]),
+        "height": int(m["height"]),
+        "size_bytes": int(m["size_bytes"]),
+        "original_name": str(m["original_name"] or ""),
+        "is_cover": bool(m["is_cover"]),
+        "sort_order": int(m["sort_order"]),
+        "uploaded_by": int(m["uploaded_by"]),
+        "created_at": int(m["created_at"]),
+    }
+
+
+_IMAGE_ORDER = "ORDER BY sort_order ASC, id ASC"
+
+
+def list_listing_images(listing_id: int) -> list[dict]:
+    """按 sort_order 返回房源图片（含 /uploads/ URL）。"""
+    init_db()
+    with _conn() as conn:
+        rows = _exec(conn,
+            "SELECT * FROM listing_images WHERE listing_id = :lid " + _IMAGE_ORDER,
+            {"lid": listing_id},
+        ).fetchall()
+    return [_image_to_dict(r) for r in rows]
+
+
+def cover_for_listings(listing_ids: list[int]) -> dict[int, str]:
+    """批量取封面 URL（列表页/订单/地图用，避免 N+1）。"""
+    init_db()
+    if not listing_ids:
+        return {}
+    out: dict[int, str] = {}
+    with _conn() as conn:
+        for lid in listing_ids:
+            row = _exec(conn, """
+                SELECT filename FROM listing_images
+                WHERE listing_id = :lid ORDER BY is_cover DESC, sort_order ASC, id ASC LIMIT 1
+            """, {"lid": lid}).fetchone()
+            if row:
+                out[lid] = "/uploads/" + str(row[0])
+    return out
+
+
+def get_listing_image(image_id: int) -> dict | None:
+    init_db()
+    with _conn() as conn:
+        row = _exec(conn, "SELECT * FROM listing_images WHERE id = :iid", {"iid": image_id}).fetchone()
+    return _image_to_dict(row) if row else None
+
+
+def count_listing_images(listing_id: int) -> int:
+    init_db()
+    with _conn() as conn:
+        row = _exec(conn, "SELECT COUNT(*) FROM listing_images WHERE listing_id = :lid",
+                    {"lid": listing_id}).fetchone()
+    return int(row[0])
+
+
+def add_listing_image(
+    listing_id: int, filename: str, width: int, height: int,
+    size_bytes: int, original_name: str, uploaded_by: int,
+) -> dict:
+    """新增图片记录；首张自动成为封面，sort_order 顺延。返回完整记录。"""
+    init_db()
+    with _conn() as conn:
+        row = _exec(conn, "SELECT COALESCE(MAX(sort_order), 0), COUNT(*) FROM listing_images WHERE listing_id = :lid",
+                    {"lid": listing_id}).fetchone()
+        order, count = int(row[0]) + 1, int(row[1])
+        result = conn.execute(text("""
+            INSERT INTO listing_images (
+                listing_id, filename, width, height, size_bytes,
+                original_name, is_cover, sort_order, uploaded_by, created_at
+            ) VALUES (:lid, :fn, :w, :h, :sz, :orig, :cover, :ord, :uid, :ts)
+            RETURNING id
+        """), {
+            "lid": listing_id, "fn": filename, "w": width, "h": height,
+            "sz": size_bytes, "orig": (original_name or "")[:200],
+            "cover": 1 if count == 0 else 0, "ord": order,
+            "uid": uploaded_by, "ts": time.time_ns(),
+        })
+        image_id = int(result.fetchone()[0])
+        row = _exec(conn, "SELECT * FROM listing_images WHERE id = :iid", {"iid": image_id}).fetchone()
+    return _image_to_dict(row)
+
+
+def set_cover_image(image_id: int) -> dict | None:
+    """设为封面：同一房源其它图片自动取消封面，返回更新后的记录。"""
+    init_db()
+    with _conn() as conn:
+        row = _exec(conn, "SELECT listing_id FROM listing_images WHERE id = :iid", {"iid": image_id}).fetchone()
+        if row is None:
+            return None
+        lid = int(row[0])
+        _exec(conn, """
+            UPDATE listing_images
+            SET is_cover = CASE WHEN id = :iid THEN 1 ELSE 0 END
+            WHERE listing_id = :lid
+        """, {"iid": image_id, "lid": lid})
+        row = _exec(conn, "SELECT * FROM listing_images WHERE id = :iid", {"iid": image_id}).fetchone()
+    return _image_to_dict(row)
+
+
+def reorder_listing_images(listing_id: int, image_ids: list[int]) -> bool:
+    """批量排序：仅接受该房源下完整的 id 集合，否则拒绝（避免夹带他人图片）。"""
+    init_db()
+    with _conn() as conn:
+        rows = _exec(conn, "SELECT id FROM listing_images WHERE listing_id = :lid",
+                     {"lid": listing_id}).fetchall()
+        owned = {int(r[0]) for r in rows}
+        submitted = set(image_ids)
+        if not owned or len(image_ids) != len(owned) or submitted != owned or len(set(image_ids)) != len(image_ids):
+            return False
+        for order, iid in enumerate(image_ids, start=1):
+            _exec(conn, "UPDATE listing_images SET sort_order = :ord WHERE id = :iid",
+                  {"ord": order, "iid": iid})
+    return True
+
+
+def delete_listing_image(image_id: int) -> dict | None:
+    """删除记录并返回被删记录（磁盘文件由调用方删除）；删封面后自动顺延下一张。"""
+    init_db()
+    with _conn() as conn:
+        row = _exec(conn, "SELECT * FROM listing_images WHERE id = :iid", {"iid": image_id}).fetchone()
+        if row is None:
+            return None
+        info = _image_to_dict(row)
+        lid, was_cover = info["listing_id"], info["is_cover"]
+        _exec(conn, "DELETE FROM listing_images WHERE id = :iid", {"iid": image_id})
+        if was_cover:
+            nxt = _exec(conn, "SELECT id FROM listing_images WHERE listing_id = :lid " + _IMAGE_ORDER + " LIMIT 1",
+                        {"lid": lid}).fetchone()
+            if nxt:
+                _exec(conn, "UPDATE listing_images SET is_cover = 1 WHERE id = :iid", {"iid": int(nxt[0])})
+    return info

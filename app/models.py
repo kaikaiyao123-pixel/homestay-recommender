@@ -5,6 +5,20 @@ from datetime import datetime
 from pydantic import BaseModel, Field, model_validator
 
 
+class ListingImage(BaseModel):
+    """房源上传图片（管理后台维护，前台只读）。"""
+
+    id: int = Field(description="图片 id")
+    url: str = Field(description="访问地址 /uploads/xxx")
+    width: int = Field(default=0, ge=0, description="宽（px）")
+    height: int = Field(default=0, ge=0, description="高（px）")
+    size_bytes: int = Field(default=0, ge=0, description="文件大小（字节）")
+    original_name: str = Field(default="", description="上传时的原始文件名（仅展示）")
+    is_cover: bool = Field(default=False, description="是否封面")
+    sort_order: int = Field(default=0, description="展示顺序")
+    created_at: datetime | None = Field(default=None, description="上传时间")
+
+
 class Listing(BaseModel):
     """民宿房源。"""
 
@@ -21,6 +35,8 @@ class Listing(BaseModel):
     available_rooms: int = Field(ge=0, default=0, description="剩余可订房间数")
     lat: float | None = Field(default=None, ge=-90, le=90, description="纬度（GCJ-02，近似值）")
     lng: float | None = Field(default=None, ge=-180, le=180, description="经度（GCJ-02，近似值）")
+    cover_url: str = Field(default="", description="封面图地址（/uploads/...），未上传时为空")
+    images: list[ListingImage] = Field(default_factory=list, description="房源图片列表（详情接口返回）")
 
 
 class UserPreference(BaseModel):
@@ -61,6 +77,7 @@ class OrderItem(BaseModel):
     location: str = Field(description="房源地点")
     price_per_night: int = Field(ge=0, description="房源当前每晚价格（元）")
     tags: list[str] = Field(default_factory=list, description="房源标签，供前端选择插画")
+    cover_url: str = Field(default="", description="封面图地址（/uploads/...），未上传时为空")
     booked_at: datetime = Field(description="预订时间（ISO 格式）")
     code: str = Field(default="", description="可读订单号")
     check_in: str = Field(default="", description="入住日期 YYYY-MM-DD")

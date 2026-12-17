@@ -11,11 +11,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 
-from app import auth
+from app import auth, images
 from app.agent import AgentRecommendation, run_agent
 from app.chat import ChatResponse, run_chat
 from app.database import (
     MAX_NIGHTS,
+    add_listing_image,
     ORDER_STATUSES,
     all_order_listing_ids,
     allowed_actions,
@@ -25,10 +26,14 @@ from app.database import (
     check_in_booking,
     check_out_booking,
     count_bookings,
+    count_listing_images,
     count_orders,
     create_booking,
     create_chat_session,
     create_user,
+    cover_for_listings,
+    delete_listing_image,
+    ensure_admin_user,
     ensure_inventory,
     expire_no_shows,
     expire_unpaid_bookings,
@@ -40,14 +45,18 @@ from app.database import (
     get_payment,
     get_user_by_name,
     init_db,
+    is_admin_user,
+    list_listing_images,
     list_orders,
     load_all_feedback,
     load_chat_history,
     load_feedback,
     migrate_guest_feedback,
     record_payment_event,
+    reorder_listing_images,
     save_feedback,
     session_belongs_to,
+    set_cover_image,
     today_local,
     try_book_room,
     user_exists,
@@ -55,6 +64,7 @@ from app.database import (
 from app.models import (
     Feedback,
     Listing,
+    ListingImage,
     OrderDetailResponse,
     OrderEvent,
     OrderItem,
@@ -73,6 +83,11 @@ async def lifespan(app: FastAPI):
     auth.require_secure_secret()  # 生产禁用开发密钥，防止 token 被伪造
     init_db()
     ensure_inventory()
+    # 管理员账号由 .env 自动创建/提升，仓库不含默认弱口令
+    _admin_name = os.getenv("ADMIN_USERNAME", "").strip()
+    _admin_pwd = os.getenv("ADMIN_PASSWORD", "")
+    if _admin_name and len(_admin_pwd) >= 8:
+        ensure_admin_user(_admin_name, auth.hash_password(_admin_pwd))
     yield
 
 
@@ -123,6 +138,7 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
     user_id: int
     migrated: int = 0
+    is_admin: bool = False
 
 
 def current_identity(request: Request, body_client_id: str = "") -> auth.Identity:
@@ -144,6 +160,16 @@ def current_identity(request: Request, body_client_id: str = "") -> auth.Identit
 def resolve_client_id(request: Request, body_client_id: str) -> str:
     """兼容既有调用点：返回统一身份的隔离键。"""
     return current_identity(request, body_client_id).client_id
+
+
+def require_admin(request: Request) -> auth.Identity:
+    """管理接口依赖：必须持有有效登录凭证，且该用户 is_admin=1。"""
+    identity = current_identity(request, "")
+    if not identity.authenticated or identity.user_id is None:
+        raise HTTPException(status_code=401, detail="请先登录管理员账号")
+    if not is_admin_user(identity.user_id):
+        raise HTTPException(status_code=403, detail="需要管理员权限")
+    return identity
 
 
 @app.get("/api/visitor")
@@ -174,16 +200,36 @@ def get_visitor(request: Request, response: Response):
 
 
 def _with_rooms(items: list[Listing]) -> list[Listing]:
-    """把实时余量注入房源对象（一次批量查询，避免 N+1）。"""
+    """把实时余量与封面图注入房源对象（批量查询，避免 N+1）。"""
     rooms = get_all_available_rooms()
-    return [item.model_copy(update={"available_rooms": rooms.get(item.id, 0)}) for item in items]
+    covers = cover_for_listings([item.id for item in items])
+    return [
+        item.model_copy(update={
+            "available_rooms": rooms.get(item.id, 0),
+            "cover_url": covers.get(item.id, ""),
+        })
+        for item in items
+    ]
+
+
+def _listing_image_models(rows: list[dict]) -> list[ListingImage]:
+    return [
+        ListingImage(
+            id=r["id"], url=r["url"], width=r["width"], height=r["height"],
+            size_bytes=r["size_bytes"], original_name=r.get("original_name", ""),
+            is_cover=r["is_cover"], sort_order=r["sort_order"],
+        )
+        for r in rows
+    ]
 
 
 def _recommendations_with_rooms(items) -> list:
-    """推荐结果的 listing  field 同样注入实时余量。"""
+    """推荐结果的 listing 注入实时余量与管理员上传的封面图。"""
     rooms = get_all_available_rooms()
+    covers = cover_for_listings([item.listing.id for item in items])
     for item in items:
         item.listing.available_rooms = rooms.get(item.listing.id, 0)
+        item.listing.cover_url = covers.get(item.listing.id, "")
     return items
 
 
@@ -210,7 +256,21 @@ def get_listing(listing_id: int):
     if listing is None:
         raise HTTPException(status_code=404, detail="房源不存在")
     listing.available_rooms = get_available_rooms(listing_id)
+    rows = list_listing_images(listing_id)
+    listing.images = _listing_image_models(rows)
+    listing.cover_url = next(
+        (r["url"] for r in rows if r["is_cover"]),
+        rows[0]["url"] if rows else "",
+    )
     return listing
+
+
+@app.get("/api/listings/{listing_id}/images")
+def get_listing_images(listing_id: int):
+    """公开只读：房源图片列表（按展示顺序，含封面标记）。"""
+    if get_listing_by_id(listing_id) is None:
+        raise HTTPException(status_code=404, detail="房源不存在")
+    return {"listing_id": listing_id, "items": list_listing_images(listing_id)}
 
 
 @app.get("/api/listings/{listing_id}/calendar")
@@ -340,6 +400,9 @@ def map_listings(
             "tags": listing.tags,
             "available_rooms": remaining,
         })
+    covers = cover_for_listings([item["id"] for item in items])
+    for item in items:
+        item["cover_url"] = covers.get(item["id"], "")
     return {
         "count": len(items[:200]),
         "check_in": check_in.isoformat(),
@@ -347,6 +410,123 @@ def map_listings(
         "nights": nights,
         "items": items[:200],
     }
+
+
+
+# ---------------------------------------------------------------- 管理后台：房源图片
+
+@app.get("/api/admin/listings")
+def admin_listings(admin=Depends(require_admin)):
+    """后台房源列表：附带图片数量与封面缩略图。"""
+    items = load_listings()
+    covers = cover_for_listings([item.id for item in items])
+    counts = {}
+    for item in items:
+        counts[item.id] = count_listing_images(item.id)
+    return {
+        "count": len(items),
+        "items": [{
+            "id": item.id,
+            "title": item.title,
+            "location": item.location,
+            "price_per_night": item.price_per_night,
+            "tags": item.tags,
+            "image_count": counts[item.id],
+            "cover_url": covers.get(item.id, ""),
+        } for item in items],
+    }
+
+
+@app.get("/api/admin/listings/{listing_id}/images")
+def admin_listing_images(listing_id: int, admin=Depends(require_admin)):
+    if get_listing_by_id(listing_id) is None:
+        raise HTTPException(status_code=404, detail="房源不存在")
+    return {"listing_id": listing_id, "items": list_listing_images(listing_id)}
+
+
+@app.post("/api/admin/listings/{listing_id}/images", status_code=201)
+async def admin_upload_images(listing_id: int, request: Request, admin=Depends(require_admin)):
+    """一次上传多张图片：魔数+结构校验 → 服务端命名落盘 → 写库；失败不残留文件。"""
+    if get_listing_by_id(listing_id) is None:
+        raise HTTPException(status_code=404, detail="房源不存在")
+    body = await request.body()
+    try:
+        files = images.parse_multipart_files(body, request.headers.get("content-type", ""))
+    except images.ImageValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    if not files:
+        raise HTTPException(status_code=422, detail="未选择文件")
+    if len(files) > images.MAX_FILES_PER_REQUEST:
+        raise HTTPException(status_code=422, detail="单次最多上传 10 张")
+
+    prepared, errors = [], []
+    for original, data in files:
+        try:
+            info = images.inspect_image(data)
+            prepared.append((original, data, info))
+        except images.ImageValidationError as exc:
+            errors.append({"file": original, "message": str(exc)})
+    if not prepared:
+        raise HTTPException(status_code=422, detail={"message": "没有可用图片", "errors": errors})
+    if count_listing_images(listing_id) + len(prepared) > images.MAX_IMAGES_PER_LISTING:
+        raise HTTPException(status_code=413, detail="单个房源最多 12 张图片")
+
+    created = []
+    for original, data, info in prepared:
+        filename = images.new_filename(info)
+        images.write_file(filename, data)
+        try:
+            rec = add_listing_image(
+                listing_id, filename, info.width, info.height,
+                info.size_bytes, original, int(admin.user_id or 0),
+            )
+        except Exception:
+            images.remove_file(filename)  # DB 失败时清理已写文件，避免孤儿
+            raise HTTPException(status_code=500, detail="图片入库失败")
+        created.append(rec)
+    return {
+        "listing_id": listing_id,
+        "created": created,
+        "errors": errors,
+        "total": count_listing_images(listing_id),
+    }
+
+
+class ImagePatchRequest(BaseModel):
+    is_cover: bool = False
+
+
+@app.patch("/api/admin/images/{image_id}")
+def admin_patch_image(image_id: int, payload: ImagePatchRequest, admin=Depends(require_admin)):
+    """设为封面（同房源其它图片自动取消封面）。"""
+    if payload.is_cover:
+        rec = set_cover_image(image_id)
+    else:
+        rec = None
+    if rec is None:
+        raise HTTPException(status_code=404, detail="图片不存在")
+    return {"status": "ok", "item": rec}
+
+
+class ImageOrderRequest(BaseModel):
+    ids: list[int]
+
+
+@app.put("/api/admin/listings/{listing_id}/images/order")
+def admin_reorder_images(listing_id: int, payload: ImageOrderRequest, admin=Depends(require_admin)):
+    if not reorder_listing_images(listing_id, payload.ids):
+        raise HTTPException(status_code=422, detail="排序列表必须包含该房源的全部图片")
+    return {"status": "ok", "items": list_listing_images(listing_id)}
+
+
+@app.delete("/api/admin/images/{image_id}")
+def admin_delete_image(image_id: int, admin=Depends(require_admin)):
+    """删除图片记录与磁盘文件；删除封面后自动顺延下一张。"""
+    rec = delete_listing_image(image_id)
+    if rec is None:
+        raise HTTPException(status_code=404, detail="图片不存在")
+    images.remove_file(rec["filename"])
+    return {"status": "ok", "id": image_id, "deleted_filename": rec["filename"]}
 
 
 @app.get("/api/tags")
@@ -387,7 +567,8 @@ def register(request: Request, payload: RegisterRequest):
     if guest_id:
         migrated = migrate_guest_feedback(guest_id, uid)
     return TokenResponse(
-        access_token=auth.issue_token(uid), user_id=uid, migrated=migrated
+        access_token=auth.issue_token(uid), user_id=uid, migrated=migrated,
+        is_admin=is_admin_user(uid)
     )
 
 
@@ -403,7 +584,8 @@ def login(request: Request, payload: LoginRequest):
     if guest_id:
         migrated = migrate_guest_feedback(guest_id, uid)
     return TokenResponse(
-        access_token=auth.issue_token(uid), user_id=uid, migrated=migrated
+        access_token=auth.issue_token(uid), user_id=uid, migrated=migrated,
+        is_admin=is_admin_user(uid)
     )
 
 
@@ -413,7 +595,8 @@ def me(request: Request):
     identity = current_identity(request, "")
     if not identity.authenticated or identity.user_id is None:
         raise HTTPException(status_code=401, detail="未登录")
-    return {"client_id": identity.client_id, "user_id": identity.user_id}
+    return {"client_id": identity.client_id, "user_id": identity.user_id,
+            "is_admin": is_admin_user(identity.user_id)}
 
 
 @app.post("/api/recommend", response_model=list[Recommendation])
@@ -589,6 +772,7 @@ def _order_item_from_row(row: dict) -> OrderItem:
         location=listing.location if listing else "",
         price_per_night=listing.price_per_night if listing else 0,
         tags=listing.tags if listing else [],
+        cover_url=cover_for_listings([int(row["listing_id"])]).get(int(row["listing_id"]), ""),
         booked_at=_ns_to_datetime(int(row["created_at"])),
         code=row.get("code") or "",
         check_in=row.get("check_in") or "",
@@ -937,6 +1121,27 @@ def post_feedback(request: Request, feedback: Feedback):
 def list_feedback(request: Request, client_id: str = "anonymous"):
     """查看当前身份的反馈；带 token 时以 token 为准。"""
     return load_feedback(resolve_client_id(request, client_id))
+
+
+# 上传图片：独立目录挂载，配合 nosniff 响应头，避免上传内容被当作脚本执行。
+# 动态解析目录，让测试可把 UPLOAD_DIR 指向临时目录而不重建 app。
+class _UploadStaticFiles(StaticFiles):
+    def lookup_path(self, path: str):
+        self.all_directories = self.get_directories(str(images.UPLOAD_DIR), None)
+        return super().lookup_path(path)
+
+
+images.ensure_upload_dir()
+app.mount("/uploads", _UploadStaticFiles(directory=str(images.UPLOAD_DIR), check_dir=False), name="uploads")
+
+
+@app.middleware("http")
+async def _uploads_nosniff(request: Request, call_next):
+    resp = await call_next(request)
+    if request.url.path.startswith("/uploads/"):
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["Cache-Control"] = "public, max-age=86400"
+    return resp
 
 
 # 静态前端放在最后挂载，避免拦截 API 路由。

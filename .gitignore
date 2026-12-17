@@ -32,3 +32,6 @@ result.yaml
 # Docker 密钥与本地配置（.env.example 保留入库）
 .env
 *.bak
+
+# 房源上传图片（运行时生成，Docker 下为命名卷）
+uploads/

@@ -40,9 +40,16 @@ services:
       PAYMENT_TIMEOUT_MINUTES: ${PAYMENT_TIMEOUT_MINUTES:-15}
       PAYMENT_CURRENCY: ${PAYMENT_CURRENCY:-CNY}
       MOCK_PAYMENT_SECRET: ${MOCK_PAYMENT_SECRET:-homestay-mock-pay-secret}
+      # 管理后台账号：启动时自动创建/提升为管理员（密码至少 8 位，留空则不创建）
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      # 房源图片持久化目录（命名卷，容器重建不丢图）
+      UPLOAD_DIR: /app/uploads
     depends_on:
       db:
         condition: service_healthy
+    volumes:
+      - uploads:/app/uploads
     expose:
       - "8000"
     ports:
@@ -66,4 +73,6 @@ services:
 
 volumes:
   pgdata:
+    driver: local
+  uploads:
     driver: local

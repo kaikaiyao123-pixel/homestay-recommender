@@ -5,6 +5,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
 WORKDIR /app
+RUN mkdir -p /app/uploads
 
 # 先拷贝依赖清单单独安装，利用 Docker 层缓存
 COPY requirements.txt ./

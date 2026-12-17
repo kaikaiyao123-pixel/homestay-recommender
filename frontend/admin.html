@@ -110,6 +110,27 @@ tr:last-child td { border-bottom: none; }
 .inv-day { border: 1px solid var(--border); border-radius: 8px; padding: 8px; font-size: 11px; text-align: center; }
 .inv-day b { display: block; font-size: 12px; margin-bottom: 4px; }
 .inv-day.full { background: #fef2f2; border-color: #fecaca; color: var(--danger); }
+
+.im-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 14px; }
+@media (max-width: 900px) { .im-layout { grid-template-columns: 1fr; } }
+.im-list-pane { border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+.im-conv { display: block; width: 100%; text-align: left; border: 1px solid transparent; background: #fff; border-radius: 8px; padding: 9px 10px; cursor: pointer; margin-bottom: 4px; font-size: 13px; }
+.im-conv:hover { background: #f3f4f6; }
+.im-conv.active { border-color: var(--primary); background: #eff6ff; }
+.im-conv .row { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.im-conv .preview { color: var(--muted); font-size: 11px; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.im-unread { display: inline-block; min-width: 17px; padding: 0 5px; border-radius: 999px; background: var(--danger); color: #fff; font-size: 10px; line-height: 17px; text-align: center; }
+.im-chat-pane { border: 1px solid var(--border); border-radius: 10px; padding: 12px; min-width: 0; }
+.im-head { font-size: 13px; font-weight: 600; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.im-thread { height: 320px; overflow-y: auto; padding: 12px 4px; background: #f9fafb; border-radius: 8px; margin: 10px 0; }
+.im-msg { margin-bottom: 10px; display: flex; }
+.im-msg.agent { justify-content: flex-end; }
+.im-msg .bubble { max-width: 78%; padding: 8px 11px; border-radius: 11px; font-size: 13px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; background: #fff; border: 1px solid var(--border); }
+.im-msg.agent .bubble { background: var(--primary); color: #fff; border-color: var(--primary); }
+.im-msg.system .bubble { color: var(--muted); font-size: 11px; }
+.im-reply { display: flex; gap: 8px; }
+.im-reply input { flex: 1; padding: 8px 10px; border: 1px solid var(--border); border-radius: 7px; font-size: 13px; }
+.im-actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 </style>
 </head>
 <body>
@@ -129,6 +150,7 @@ tr:last-child td { border-bottom: none; }
       <button type="button" class="nav-item" data-view="orders">订单</button>
       <button type="button" class="nav-item" data-view="finance">支付与财务</button>
       <button type="button" class="nav-item" data-view="users">用户与权限</button>
+      <button type="button" class="nav-item" data-view="im">即时通讯 <span class="dot" id="im-nav-dot" hidden></span></button>
       <button type="button" class="nav-item" data-view="content">内容与客服</button>
       <button type="button" class="nav-item" data-view="settings">设置与审计</button>
     </nav>
@@ -249,6 +271,32 @@ tr:last-child td { border-bottom: none; }
       <div class="detail-box" id="chat-detail" hidden></div>
     </div>
 
+
+    <div class="view" id="view-im" hidden>
+      <div class="view-title"><h2>即时通讯工作台</h2><span class="desc" id="im-conn-status">用户 ↔ 运营真人客服，WebSocket 实时通道</span></div>
+      <div class="im-layout">
+        <div class="im-list-pane">
+          <div class="toolbar"><input type="search" id="im-search" placeholder="搜索用户">
+            <button type="button" class="btn small" id="im-refresh">刷新</button></div>
+          <div id="im-conv-list"></div>
+        </div>
+        <div class="im-chat-pane">
+          <div class="im-head" id="im-head">请从左侧选择一个会话</div>
+          <div class="im-thread" id="im-thread"><div class="empty">暂无消息</div></div>
+          <div class="hint" id="im-typing"></div>
+          <form class="im-reply" id="im-reply-form">
+            <input type="text" id="im-reply-input" placeholder="输入回复内容..." maxlength="2000" autocomplete="off" disabled>
+            <button type="submit" class="btn primary" id="im-reply-send" disabled>回复</button>
+          </form>
+          <div class="im-actions">
+            <button type="button" class="btn small" id="im-assign" disabled>接单</button>
+            <button type="button" class="btn small danger" id="im-close" disabled>关闭会话</button>
+            <span class="hint" id="im-state-hint"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div class="view" id="view-settings" hidden>
       <div class="view-title"><h2>设置与审计</h2><span class="desc">运行时配置与后台操作日志</span></div>
       <div class="cols">
@@ -339,7 +387,7 @@ function table(el, headers, rows) {
 
 // ---------------------------------------------------------------- 导航与启动
 const VIEW_LOADERS = { overview: loadOverview, listings: loadListings, orders: function () { return loadOrders(0); },
-  finance: loadFinance, users: function () { return loadUsers(0); }, content: loadContent, settings: loadSettings };
+  finance: loadFinance, im: loadImView, users: function () { return loadUsers(0); }, content: loadContent, settings: loadSettings };
 
 async function setView(name) {
   if (!VIEW_LOADERS[name]) return;
@@ -906,6 +954,212 @@ document.getElementById('p-search').addEventListener('click', function () { load
 document.getElementById('u-search').addEventListener('click', function () { loadUsers(0); });
 document.getElementById('a-refresh').addEventListener('click', loadSettings);
 bootstrap();
+
+
+// ---------------------------------------------------------------- 即时通讯工作台
+// 客服连接订阅 @agents 频道，可实时收到所有会话的新消息；打开会话时再 subscribe 拉历史。
+let imSocket = null;
+let imRetry = 0;
+let imTimer = null;
+let imConvId = '';
+let imMaxId = 0;
+let imConvs = [];
+let imTypingTimer = null;
+
+function wsBase() {
+  const cfg = (typeof window.__WS_BASE__ === 'string' ? window.__WS_BASE__ : '').trim();
+  if (cfg.indexOf('/') === 0) return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + cfg;
+  if (cfg) return cfg;
+  if (API_BASE) return API_BASE.replace(/^http/, 'ws') + '/api/im/ws';
+  return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/im/ws';
+}
+
+function imConn(text) { document.getElementById('im-conn-status').textContent = text; }
+function imSendFrame(obj) {
+  if (imSocket && imSocket.readyState === 1) imSocket.send(JSON.stringify(obj));
+}
+
+function renderImConvs() {
+  const kw = (document.getElementById('im-search').value || '').trim().toLowerCase();
+  const list = document.getElementById('im-conv-list');
+  const items = imConvs.filter(function (c) { return !kw || (c.username || '').toLowerCase().indexOf(kw) !== -1; });
+  list.innerHTML = items.length ? items.map(function (c) {
+    return '<button type="button" class="im-conv' + (c.id === imConvId ? ' active' : '') + '" data-im-conv="' + escapeHtml(c.id) + '">' +
+      '<div class="row"><strong>' + escapeHtml(c.username || c.client_id) + '</strong>' +
+      (c.unread_agent ? '<span class="im-unread">' + c.unread_agent + '</span>' : '') + '</div>' +
+      '<div class="preview">' + escapeHtml(c.last_message || '（暂无消息）') + ' · ' + badge(c.status) + '</div></button>';
+  }).join('') : '<div class="empty">暂无会话</div>';
+  const dot = document.getElementById('im-nav-dot');
+  dot.hidden = !imConvs.some(function (c) { return c.unread_agent > 0; });
+}
+
+function appendImMsg(m, pending) {
+  const thread = document.getElementById('im-thread');
+  if (thread.querySelector('.empty')) thread.innerHTML = '';
+  const wrap = document.createElement('div');
+  wrap.className = 'im-msg ' + (m.sender_type === 'agent' ? 'agent' : (m.sender_type === 'system' ? 'system' : ''));
+  if (m.client_msg_id) wrap.dataset.cmid = m.client_msg_id;  // 与广播帧按 client_msg_id 去重
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble' + (pending ? ' pending' : '');
+  bubble.textContent = m.content;   // 一律 textContent，杜绝消息内容注入
+  if (pending) bubble.style.opacity = '.6';
+  wrap.appendChild(bubble);
+  thread.appendChild(wrap);
+  thread.scrollTop = thread.scrollHeight;
+}
+
+function settleImMsg(cmid) {
+  if (!cmid) return false;
+  const nodes = document.querySelectorAll('#im-thread .im-msg[data-cmid]');
+  for (let i = 0; i < nodes.length; i++) {
+    if (nodes[i].dataset.cmid === cmid) {
+      const b = nodes[i].querySelector('.bubble.pending');
+      if (b) { b.classList.remove('pending'); b.style.opacity = ''; }
+      return true;
+    }
+  }
+  return false;
+}
+
+function imFrame(f) {
+  if (f.type === 'ping') { imSendFrame({ type: 'ping' }); return; }
+  if (f.type === 'hello') { imConn('实时通道已连接 · 待回复会话优先'); imRetry = 0; return; }
+  if (f.type === 'message' && f.message) {
+    const m = f.message;
+    // 客服自己发的消息已有「发送中」气泡：按 client_msg_id 就地确认，不再追加
+    if (m.conversation_id === imConvId && m.id > imMaxId) {
+      imMaxId = m.id;
+      if (!settleImMsg(m.client_msg_id)) appendImMsg(m);
+    }
+    loadImConvs();
+    return;
+  }
+  if (f.type === 'conversation' && f.conversation) {
+    loadImConvs();
+    if (f.conversation.id === imConvId) updateImHead(f.conversation);
+    return;
+  }
+  if (f.type === 'subscribed') {
+    imMaxId = 0;
+    document.getElementById('im-thread').innerHTML = '';
+    (f.messages || []).forEach(function (m) { imMaxId = Math.max(imMaxId, m.id); appendImMsg(m); });
+    if (!(f.messages || []).length) document.getElementById('im-thread').innerHTML = '<div class="empty">暂无消息</div>';
+    return;
+  }
+  if (f.type === 'typing') {
+    const el = document.getElementById('im-typing');
+    el.textContent = f.conversation_id === imConvId ? '用户正在输入…' : '';
+    clearTimeout(imTypingTimer);
+    imTypingTimer = setTimeout(function () { el.textContent = ''; }, 2500);
+    return;
+  }
+  if (f.type === 'ack') { settleImMsg(f.client_msg_id); loadImConvs(); return; }
+  if (f.type === 'read' || f.type === 'presence') { loadImConvs(); return; }
+  if (f.type === 'error') { imConn('错误：' + (f.message || '未知错误')); return; }
+}
+
+function scheduleImReconnect() {
+  if (imTimer) return;
+  const delay = Math.min(30000, 1000 * Math.pow(2, imRetry++));
+  imConn('连接已断开，' + Math.round(delay / 1000) + ' 秒后重连…');
+  imTimer = setTimeout(function () { imTimer = null; connectImAgent(); }, delay);
+}
+
+async function connectImAgent() {
+  if (imSocket && imSocket.readyState <= 1) return;
+  let data;
+  try {
+    const r = await api('/api/im/ticket', { method: 'POST' });
+    data = r;
+  } catch (e) { scheduleImReconnect(); return; }
+  const url = wsBase() + (wsBase().indexOf('?') === -1 ? '?' : '&') + 'ticket=' + encodeURIComponent(data.ticket);
+  const ws = new WebSocket(url);
+  imSocket = ws;
+  ws.onmessage = function (e) { try { imFrame(JSON.parse(e.data)); } catch (err) { /* 忽略坏帧 */ } };
+  ws.onerror = function () { imConn('连接异常，正在重连…'); };
+  ws.onclose = function () { imSocket = null; scheduleImReconnect(); };
+}
+
+async function loadImConvs() {
+  const d = await api('/api/admin/im/conversations');
+  imConvs = d.items || [];
+  renderImConvs();
+}
+
+function updateImHead(conv) {
+  document.getElementById('im-head').textContent = (conv.username || conv.client_id) + ' · ' + (ORDER_LABELS[conv.status] || conv.status);
+  document.getElementById('im-state-hint').textContent = '未读 ' + conv.unread_agent + ' · 已回复 ' + conv.unread_user + ' 待用户查看';
+}
+
+async function openImConv(convId) {
+  imConvId = convId;
+  imMaxId = 0;
+  const conv = imConvs.find(function (c) { return c.id === convId; });
+  if (conv) updateImHead(conv);
+  document.getElementById('im-reply-input').disabled = !canWrite();
+  document.getElementById('im-reply-send').disabled = !canWrite();
+  document.getElementById('im-assign').disabled = !canWrite();
+  document.getElementById('im-close').disabled = !canWrite();
+  renderImConvs();
+  // WS 可用时走 subscribe，否则用 HTTP 增量接口兜底
+  imSendFrame({ type: 'subscribe', conversation_id: convId });
+  try {
+    const d = await api('/api/admin/im/conversations/' + encodeURIComponent(convId) + '/messages?after_id=0&limit=100');
+    if (imConvId !== convId) return;
+    imMaxId = 0;
+    document.getElementById('im-thread').innerHTML = '';
+    (d.items || []).forEach(function (m) { imMaxId = Math.max(imMaxId, m.id); appendImMsg(m); });
+    if (!(d.items || []).length) document.getElementById('im-thread').innerHTML = '<div class="empty">暂无消息</div>';
+    if (canWrite()) await api('/api/admin/im/conversations/' + encodeURIComponent(convId) + '/assign', { method: 'POST' });
+  } catch (e) { globalNotice(e.message, 'err'); }
+}
+
+async function sendImReply(text) {
+  const cmid = 'a-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 9);
+  if (imSocket && imSocket.readyState === 1) {
+    imSendFrame({ type: 'send', conversation_id: imConvId, client_msg_id: cmid, content: text });
+    appendImMsg({ sender_type: 'agent', content: text, client_msg_id: cmid }, true);
+  } else {
+    try {
+      const d = await api('/api/admin/im/conversations/' + encodeURIComponent(imConvId) + '/message',
+        jsonOptions('POST', { content: text, client_msg_id: cmid }));
+      if (d.message && d.message.id) imMaxId = Math.max(imMaxId, d.message.id);
+      if (d.created && !settleImMsg(cmid)) appendImMsg(d.message);
+    } catch (e) { globalNotice(e.message, 'err'); }
+  }
+}
+
+async function loadImView() {
+  await loadImConvs();
+  connectImAgent();
+  if (!imConvId && imConvs.length) openImConv(imConvs[0].id);
+}
+
+document.getElementById('im-conv-list').addEventListener('click', function (e) {
+  const btn = e.target.closest('button[data-im-conv]');
+  if (btn) openImConv(btn.dataset.imConv);
+});
+document.getElementById('im-search').addEventListener('input', renderImConvs);
+document.getElementById('im-refresh').addEventListener('click', function () { loadImConvs().catch(function (e) { globalNotice(e.message, 'err'); }); });
+document.getElementById('im-reply-form').addEventListener('submit', function (e) {
+  e.preventDefault();
+  const input = document.getElementById('im-reply-input');
+  const text = input.value.trim();
+  if (!text || !imConvId || !canWrite()) return;
+  input.value = '';
+  sendImReply(text);
+});
+document.getElementById('im-assign').addEventListener('click', async function () {
+  if (!imConvId || !canWrite()) return;
+  try { await api('/api/admin/im/conversations/' + encodeURIComponent(imConvId) + '/assign', { method: 'POST' }); loadImConvs(); }
+  catch (e) { globalNotice(e.message, 'err'); }
+});
+document.getElementById('im-close').addEventListener('click', async function () {
+  if (!imConvId || !canWrite()) return;
+  if (!window.confirm('确认关闭该会话？用户再次发消息会自动重开。')) return;
+  try { await api('/api/admin/im/conversations/' + encodeURIComponent(imConvId) + '/close', { method: 'POST' }); loadImConvs(); }
+  catch (e) { globalNotice(e.message, 'err'); }
+});
 </script>
 </body>
 </html>

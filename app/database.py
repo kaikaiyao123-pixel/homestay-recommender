@@ -39,6 +39,14 @@ PAYMENT_PROVIDER = os.getenv("PAYMENT_PROVIDER", "mock").strip().lower() or "moc
 PAYMENT_TIMEOUT_MINUTES = int(os.getenv("PAYMENT_TIMEOUT_MINUTES", "15") or 15)
 PAYMENT_CURRENCY = os.getenv("PAYMENT_CURRENCY", "CNY") or "CNY"
 
+# 即时通讯：握手票据有效期、心跳间隔、发送限流与消息长度
+IM_TICKET_TTL_SECONDS = int(os.getenv("IM_TICKET_TTL_SECONDS", "60") or 60)
+IM_HEARTBEAT_SECONDS = int(os.getenv("IM_WS_HEARTBEAT_SECONDS", "30") or 30)
+IM_RATE_LIMIT = int(os.getenv("IM_RATE_LIMIT", "10") or 10)
+IM_MAX_CONTENT = 2000
+IM_CONVERSATION_STATUSES = ("open", "pending", "closed")
+IM_SENDER_TYPES = ("user", "agent", "system")
+
 # DB_PATH 保留：测试 monkeypatch 它来隔离 SQLite 数据库；SQLite 模式下生效。
 DB_PATH = Path(
     os.getenv(
@@ -476,6 +484,46 @@ def init_db() -> None:
             )
         """)
         _exec(conn, "CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON chat_messages(session_id, id)")
+        # 即时通讯：每位用户一个固定会话；与 AI 客服的 chat_sessions 完全隔离
+        _exec(conn, """
+            CREATE TABLE IF NOT EXISTS im_conversations (
+                id TEXT PRIMARY KEY,
+                client_id TEXT NOT NULL,
+                user_id INTEGER,
+                subject TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'open',
+                assigned_to INTEGER,
+                last_message_at BIGINT NOT NULL DEFAULT 0,
+                unread_user INTEGER NOT NULL DEFAULT 0,
+                unread_agent INTEGER NOT NULL DEFAULT 0,
+                created_at BIGINT NOT NULL DEFAULT 0,
+                closed_at BIGINT
+            )
+        """)
+        _exec(conn, "CREATE UNIQUE INDEX IF NOT EXISTS idx_im_conv_client ON im_conversations(client_id)")
+        _exec(conn, "CREATE INDEX IF NOT EXISTS idx_im_conv_status ON im_conversations(status, last_message_at DESC)")
+        _exec(conn, """
+            CREATE TABLE IF NOT EXISTS im_messages (
+                id {integer_primary_key},
+                conversation_id TEXT NOT NULL,
+                sender_type TEXT NOT NULL,
+                sender_id TEXT NOT NULL DEFAULT '',
+                content TEXT NOT NULL,
+                client_msg_id TEXT NOT NULL DEFAULT '',
+                created_at BIGINT NOT NULL DEFAULT 0,
+                read_at BIGINT
+            )
+        """.format(integer_primary_key=integer_primary_key))
+        _exec(conn, "CREATE UNIQUE INDEX IF NOT EXISTS idx_im_msg_idem ON im_messages(conversation_id, sender_id, client_msg_id)")
+        _exec(conn, "CREATE INDEX IF NOT EXISTS idx_im_msg_conv ON im_messages(conversation_id, id)")
+        _exec(conn, """
+            CREATE TABLE IF NOT EXISTS im_tickets (
+                ticket TEXT PRIMARY KEY,
+                identity_json TEXT NOT NULL,
+                expires_at BIGINT NOT NULL DEFAULT 0,
+                consumed INTEGER NOT NULL DEFAULT 0
+            )
+        """)
         _backfill_legacy_bookings(conn)
         _exec(conn, "CREATE UNIQUE INDEX IF NOT EXISTS idx_bookings_code ON bookings(code)")
         _exec(conn, "CREATE UNIQUE INDEX IF NOT EXISTS idx_bookings_idem ON bookings(client_id, idempotency_key)")
@@ -2362,3 +2410,251 @@ def admin_chat_messages(session_id: str, limit: int = 100) -> list[dict]:
         m["created_at_iso"] = _ns_to_iso(m["created_at"])
         out.append(m)
     return out
+
+
+# ---------------------------------------------------------------- 即时通讯（IM）数据层
+
+
+def _im_now() -> int:
+    return time.time_ns()
+
+
+def _im_conv_dict(row, last_message: str = "", username: str = "") -> dict:
+    m = row._mapping
+    return {
+        "id": str(m["id"]),
+        "client_id": str(m["client_id"]),
+        "user_id": int(m["user_id"]) if m["user_id"] is not None else None,
+        "username": username,
+        "subject": str(m["subject"] or ""),
+        "status": str(m["status"]),
+        "assigned_to": int(m["assigned_to"]) if m["assigned_to"] is not None else None,
+        "last_message_at": int(m["last_message_at"] or 0),
+        "unread_user": int(m["unread_user"] or 0),
+        "unread_agent": int(m["unread_agent"] or 0),
+        "created_at": int(m["created_at"] or 0),
+        "closed_at": int(m["closed_at"]) if m["closed_at"] is not None else None,
+        "last_message": last_message,
+    }
+
+
+def _im_msg_dict(row) -> dict:
+    m = row._mapping
+    return {
+        "id": int(m["id"]),
+        "conversation_id": str(m["conversation_id"]),
+        "sender_type": str(m["sender_type"]),
+        "sender_id": str(m["sender_id"] or ""),
+        "content": str(m["content"]),
+        "client_msg_id": str(m["client_msg_id"] or ""),
+        "created_at": int(m["created_at"] or 0),
+        "read_at": int(m["read_at"]) if m["read_at"] is not None else None,
+    }
+
+
+def _im_last_message(conn, conv_id: str) -> str:
+    row = _exec(conn, """
+        SELECT content FROM im_messages WHERE conversation_id = :c ORDER BY id DESC LIMIT 1
+    """, {"c": conv_id}).fetchone()
+    return str(row[0])[:200] if row else ""
+
+
+def im_get_conversation(conv_id: str, username: str = "") -> dict | None:
+    """按会话 id 取会话（含最后一条消息预览）。"""
+    init_db()
+    with _conn() as conn:
+        row = _exec(conn, "SELECT * FROM im_conversations WHERE id = :i", {"i": conv_id}).fetchone()
+        if row is None:
+            return None
+        return _im_conv_dict(row, _im_last_message(conn, conv_id), username)
+
+
+def im_get_conversation_by_client(client_id: str) -> dict | None:
+    init_db()
+    with _conn() as conn:
+        row = _exec(conn, "SELECT * FROM im_conversations WHERE client_id = :c", {"c": client_id}).fetchone()
+        return _im_conv_dict(row, _im_last_message(conn, str(row._mapping["id"]))) if row else None
+
+
+def im_get_or_create_conversation(client_id: str, user_id: int | None = None,
+                                  subject: str = "") -> dict:
+    """固定会话：每位用户只有一个；并发下靠唯一索引 + ON CONFLICT DO NOTHING 保证。"""
+    import uuid
+    init_db()
+    conv_id = "im_" + uuid.uuid4().hex
+    now = _im_now()
+    with _conn() as conn:
+        _exec(conn, """
+            INSERT INTO im_conversations (id, client_id, user_id, subject, status, created_at)
+            VALUES (:i, :c, :u, :s, 'open', :ts)
+            ON CONFLICT (client_id) DO NOTHING
+        """, {"i": conv_id, "c": client_id, "u": user_id, "s": subject[:200], "ts": now})
+        row = _exec(conn, "SELECT * FROM im_conversations WHERE client_id = :c", {"c": client_id}).fetchone()
+        return _im_conv_dict(row, _im_last_message(conn, str(row._mapping["id"])))
+
+
+def im_list_messages(conv_id: str, after_id: int = 0, limit: int = 50) -> list[dict]:
+    """增量拉取消息：after_id 用于断线补齐，limit 上限 200。"""
+    init_db()
+    limit = max(1, min(200, int(limit)))
+    with _conn() as conn:
+        rows = _exec(conn, """
+            SELECT * FROM im_messages WHERE conversation_id = :c AND id > :a
+            ORDER BY id ASC LIMIT :lim
+        """, {"c": conv_id, "a": int(after_id), "lim": limit}).fetchall()
+    return [_im_msg_dict(row) for row in rows]
+
+
+def im_append_message(conv_id: str, sender_type: str, sender_id: str,
+                      content: str, client_msg_id: str = "") -> tuple[dict | None, bool]:
+    """先落库再广播。返回 (消息, 是否新写入)；重复 client_msg_id 幂等返回 False。
+
+    关闭的会话收到新消息自动重开为 pending（等待客服接单）。
+    """
+    init_db()
+    now = _im_now()
+    with _conn() as conn:
+        conv = _exec(conn, "SELECT * FROM im_conversations WHERE id = :i", {"i": conv_id}).fetchone()
+        if conv is None:
+            return None, False
+        if client_msg_id:
+            old = _exec(conn, """
+                SELECT * FROM im_messages
+                WHERE conversation_id = :c AND sender_id = :s AND client_msg_id = :m
+            """, {"c": conv_id, "s": sender_id, "m": client_msg_id}).fetchone()
+            if old is not None:
+                return _im_msg_dict(old), False
+        unread_col = "unread_agent" if sender_type == "user" else (
+            "unread_user" if sender_type == "agent" else ""
+        )
+        try:
+            res = _exec(conn, """
+                INSERT INTO im_messages
+                    (conversation_id, sender_type, sender_id, content, client_msg_id, created_at)
+                VALUES (:c, :t, :s, :x, :m, :ts) RETURNING id
+            """, {"c": conv_id, "t": sender_type, "s": sender_id, "x": content,
+                  "m": client_msg_id, "ts": now})
+            msg_id = int(res.fetchone()[0])
+        except IntegrityError:
+            # 并发下同一 client_msg_id 已被另一请求写入：回读原消息
+            old = _exec(conn, """
+                SELECT * FROM im_messages
+                WHERE conversation_id = :c AND sender_id = :s AND client_msg_id = :m
+            """, {"c": conv_id, "s": sender_id, "m": client_msg_id}).fetchone()
+            if old is not None:
+                return _im_msg_dict(old), False
+            raise
+        status = str(conv._mapping["status"])
+        if status == "closed":
+            status = "pending"
+        sets = ["status = :st", "last_message_at = :ts"]
+        params: dict = {"st": status, "ts": now, "i": conv_id}
+        if unread_col:
+            sets.append(unread_col + " = " + unread_col + " + 1")
+        if status != "closed":
+            sets.append("closed_at = NULL")
+        _exec(conn, "UPDATE im_conversations SET " + ", ".join(sets) + " WHERE id = :i", params)
+        row = _exec(conn, "SELECT * FROM im_messages WHERE id = :id", {"id": msg_id}).fetchone()
+        return _im_msg_dict(row), True
+
+
+def im_mark_read(conv_id: str, reader: str, last_id: int = 0) -> dict | None:
+    """已读回执：清本方未读并给对方消息打 read_at。reader 为 user / agent。"""
+    init_db()
+    now = _im_now()
+    col = "unread_user" if reader == "user" else "unread_agent"
+    opponent = "agent" if reader == "user" else "user"
+    with _conn() as conn:
+        conv = _exec(conn, "SELECT * FROM im_conversations WHERE id = :i", {"i": conv_id}).fetchone()
+        if conv is None:
+            return None
+        _exec(conn, "UPDATE im_conversations SET " + col + " = 0 WHERE id = :i", {"i": conv_id})
+        _exec(conn, """
+            UPDATE im_messages SET read_at = :ts
+            WHERE conversation_id = :c AND sender_type = :o AND read_at IS NULL AND id <= :last
+        """, {"ts": now, "c": conv_id, "o": opponent, "last": int(last_id)})
+        row = _exec(conn, "SELECT * FROM im_conversations WHERE id = :i", {"i": conv_id}).fetchone()
+        return _im_conv_dict(row, _im_last_message(conn, conv_id))
+
+
+def im_update_conversation(conv_id: str, *, status: str = "", assigned_to=None) -> dict | None:
+    """后台接单/关闭：只改状态与指派人。"""
+    init_db()
+    now = _im_now()
+    with _conn() as conn:
+        row = _exec(conn, "SELECT * FROM im_conversations WHERE id = :i", {"i": conv_id}).fetchone()
+        if row is None:
+            return None
+        sets, params = [], {"i": conv_id}
+        if status:
+            sets.append("status = :st")
+            params["st"] = status
+            sets.append("closed_at = :clos")
+            params["clos"] = now if status == "closed" else None
+        if assigned_to is not None:
+            sets.append("assigned_to = :a")
+            params["a"] = assigned_to
+        if sets:
+            _exec(conn, "UPDATE im_conversations SET " + ", ".join(sets) + " WHERE id = :i", params)
+        row = _exec(conn, "SELECT * FROM im_conversations WHERE id = :i", {"i": conv_id}).fetchone()
+        return _im_conv_dict(row, _im_last_message(conn, conv_id))
+
+
+def im_admin_list_conversations(status: str = "", unread_only: bool = False,
+                               limit: int = 100) -> list[dict]:
+    """运营工作台会话列表：带用户名与最后一条消息预览，待回复优先。"""
+    init_db()
+    rows = []
+    with _conn() as conn:
+        sql = "SELECT * FROM im_conversations"
+        where = []
+        params: dict = {"lim": max(1, min(200, int(limit)))}
+        if status:
+            where.append("status = :st")
+            params["st"] = status
+        if unread_only:
+            where.append("unread_agent > 0")
+        if where:
+            sql += " WHERE " + " AND ".join(where)
+        sql += " ORDER BY last_message_at DESC, created_at DESC LIMIT :lim"
+        convs = _exec(conn, sql, params).fetchall()
+        users = {}
+        for u in _exec(conn, "SELECT id, username FROM users").fetchall():
+            users[int(u[0])] = str(u[1])
+        for row in convs:
+            m = row._mapping
+            uid = int(m["user_id"]) if m["user_id"] is not None else None
+            rows.append(_im_conv_dict(
+                row, _im_last_message(conn, str(m["id"])), users.get(uid, str(m["client_id"]))
+            ))
+    return rows
+
+
+def im_issue_ticket(identity_json: str) -> tuple[str, int]:
+    """一次性握手票据：随机串 + 过期秒级时间戳，不落长期 JWT。"""
+    import secrets
+    init_db()
+    ticket = secrets.token_urlsafe(32)
+    expires = int(time.time()) + IM_TICKET_TTL_SECONDS
+    with _conn() as conn:
+        _exec(conn, "INSERT INTO im_tickets (ticket, identity_json, expires_at) VALUES (:t, :j, :e)",
+              {"t": ticket, "j": identity_json, "e": expires})
+    return ticket, expires
+
+
+def im_consume_ticket(ticket: str) -> str | None:
+    """消费票据：条件 UPDATE 抢占，一次性且过期拒绝；返回 identity_json。"""
+    init_db()
+    now = int(time.time())
+    with _conn() as conn:
+        row = _exec(conn, "SELECT identity_json, expires_at, consumed FROM im_tickets WHERE ticket = :t",
+                    {"t": ticket}).fetchone()
+        if row is None or int(row[1] or 0) < now or int(row[2] or 0) != 0:
+            return None
+        res = _exec(conn, """
+            UPDATE im_tickets SET consumed = 1
+            WHERE ticket = :t AND consumed = 0 AND expires_at >= :now
+        """, {"t": ticket, "now": now})
+        if res.rowcount != 1:
+            return None
+        return str(row[0])

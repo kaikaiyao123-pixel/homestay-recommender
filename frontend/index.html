@@ -144,6 +144,16 @@ button.submit.ai:hover { background: #6d28d9; }
 .chat-input-row button:disabled { opacity: .6; cursor: not-allowed; }
 .chat-mode { font-size: 10px; opacity: .8; font-weight: 400; margin-left: 6px; }
 
+.chat-tabs { display: flex; border-bottom: 1px solid var(--border); background: #fff; }
+.chat-tab { flex: 1; padding: 9px 6px; border: none; background: #fff; font-size: 13px; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; }
+.chat-tab.active { color: var(--primary); border-bottom-color: var(--primary); font-weight: 600; }
+.chat-tab-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.chat-tab-body[hidden] { display: none; }
+.im-status { padding: 5px 14px; font-size: 11px; color: var(--muted); background: #f3f4f6; border-bottom: 1px solid var(--border); }
+.im-unread { display: inline-block; min-width: 16px; padding: 0 4px; border-radius: 999px; background: #dc2626; color: #fff; font-size: 10px; line-height: 16px; text-align: center; }
+.im-unread[hidden] { display: none; }
+.chat-msg.pending .bubble { opacity: .6; }
+
 .results-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
 .results-head h2 { margin: 0; font-size: 18px; }
 .view-switch { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
@@ -261,21 +271,37 @@ button.submit.ai:hover { background: #6d28d9; }
 </button>
 <div class="chat-panel" id="chat-panel" hidden>
   <div class="chat-head">
-    <span>智能客服 <span class="chat-mode" id="chat-mode"></span></span>
+    <span>客服中心 <span class="chat-mode" id="chat-mode"></span></span>
     <button class="close" id="chat-close" aria-label="关闭">&times;</button>
   </div>
-  <div class="chat-msgs" id="chat-msgs">
-    <div class="chat-msg assistant"><div class="bubble">你好！我是民宿助手，可以帮你找房源、查价格与余量、给推荐方案。试试问我「推荐大理的湖景房」。</div></div>
+  <div class="chat-tabs" id="chat-tabs">
+    <button type="button" class="chat-tab active" data-chat-tab="ai">智能助手</button>
+    <button type="button" class="chat-tab" data-chat-tab="human">人工客服 <span class="im-unread" id="im-unread" hidden></span></button>
   </div>
-  <div class="chat-quick" id="chat-quick">
-    <button type="button">推荐大理的湖景房</button>
-    <button type="button">有哪些亲子房源</button>
-    <button type="button">帮我推荐性价比高的</button>
+  <div class="chat-tab-body" id="tab-ai">
+    <div class="chat-msgs" id="chat-msgs">
+      <div class="chat-msg assistant"><div class="bubble">你好！我是民宿助手，可以帮你找房源、查价格与余量、给推荐方案。试试问我「推荐大理的湖景房」。</div></div>
+    </div>
+    <div class="chat-quick" id="chat-quick">
+      <button type="button">推荐大理的湖景房</button>
+      <button type="button">有哪些亲子房源</button>
+      <button type="button">帮我推荐性价比高的</button>
+    </div>
+    <form class="chat-input-row" id="chat-form">
+      <input type="text" id="chat-input" placeholder="输入你的问题..." maxlength="500" autocomplete="off">
+      <button type="submit" id="chat-send">发送</button>
+    </form>
   </div>
-  <form class="chat-input-row" id="chat-form">
-    <input type="text" id="chat-input" placeholder="输入你的问题..." maxlength="500" autocomplete="off">
-    <button type="submit" id="chat-send">发送</button>
-  </form>
+  <div class="chat-tab-body" id="tab-human" hidden>
+    <div class="im-status" id="im-status">正在连接人工客服…</div>
+    <div class="chat-msgs" id="im-msgs">
+      <div class="chat-msg assistant"><div class="bubble">这里是人工客服通道。发送消息后运营人员会实时回复。</div></div>
+    </div>
+    <form class="chat-input-row" id="im-form">
+      <input type="text" id="im-input" placeholder="给人工客服留言..." maxlength="2000" autocomplete="off">
+      <button type="submit" id="im-send">发送</button>
+    </form>
+  </div>
 </div>
 <script src="/config.js"></script>
 <script>
@@ -1282,6 +1308,230 @@ document.getElementById('chat-quick').addEventListener('click', function (e) {
   if (e.target.tagName === 'BUTTON') sendChatMessage(e.target.textContent);
 });
 
+
+
+// ---------------- 人工客服（WebSocket 实时通道） ----------------
+// 智能助手 tab 完全沿用上面的 /api/chat 逻辑；此处只处理真人客服会话。
+let imConv = null;
+let imSocket = null;          // 票据只存在内存变量，不写 localStorage
+let imMaxId = 0;
+let imRetry = 0;
+let imTimer = null;
+let imTypingTimer = null;
+const imMsgs = document.getElementById('im-msgs');
+
+function wsBase() {
+  const cfg = (typeof window.__WS_BASE__ === 'string' ? window.__WS_BASE__ : '').trim();
+  if (cfg.indexOf('/') === 0) {
+    return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + cfg;
+  }
+  if (cfg) return cfg;
+  if (API_BASE) return API_BASE.replace(/^http/, 'ws') + '/api/im/ws';
+  return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/im/ws';
+}
+
+function imStatus(text) { document.getElementById('im-status').textContent = text; }
+
+function appendImBubble(senderType, text, pending, cmid) {
+  const wrap = document.createElement('div');
+  wrap.className = 'chat-msg ' + (senderType === 'user' ? 'user' : 'assistant') + (pending ? ' pending' : '');
+  if (cmid) wrap.dataset.cmid = cmid;   // 与服务端广播按 client_msg_id 对齐，避免重复渲染
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble';
+  bubble.textContent = text;   // 一律 textContent，杜绝消息内容注入
+  wrap.appendChild(bubble);
+  imMsgs.appendChild(wrap);
+  imMsgs.scrollTop = imMsgs.scrollHeight;
+  return wrap;
+}
+
+function findImBubble(cmid) {
+  if (!cmid) return null;
+  const nodes = imMsgs.querySelectorAll('.chat-msg[data-cmid]');
+  for (let i = 0; i < nodes.length; i++) {
+    if (nodes[i].dataset.cmid === cmid) return nodes[i];
+  }
+  return null;
+}
+
+function settleImPending(cmid) {
+  const el = findImBubble(cmid);
+  if (el) el.classList.remove('pending');
+  return !!el;
+}
+
+function setImUnread(n) {
+  const badge = document.getElementById('im-unread');
+  badge.hidden = !(n > 0);
+  badge.textContent = n > 99 ? '99+' : String(n);
+}
+
+async function loadImHistory() {
+  if (!imConv) return;
+  try {
+    const resp = await fetch('/api/im/conversations/' + encodeURIComponent(imConv.id) + '/messages?after_id=' + imMaxId + '&limit=100',
+      { headers: authHeaders() });
+    if (!resp.ok) return;
+    const data = await resp.json();
+    (data.items || []).forEach(function (m) {
+      if (m.id <= imMaxId) return;
+      imMaxId = Math.max(imMaxId, m.id);
+      appendImBubble(m.sender_type, m.content, false, m.client_msg_id);
+    });
+    setImUnread(imConv.unread_user || 0);
+  } catch (e) { /* 历史加载失败由重连后补齐 */ }
+}
+
+function showImTyping() {
+  imStatus('对方正在输入…');
+  clearTimeout(imTypingTimer);
+  imTypingTimer = setTimeout(function () {
+    imStatus(imSocket && imSocket.readyState === 1 ? '人工客服通道已连接' : '连接已断开，正在重连…');
+  }, 2500);
+}
+
+function frameToIm(f) {
+  if (f.type === 'ping') {
+    if (imSocket && imSocket.readyState === 1) imSocket.send(JSON.stringify({ type: 'ping' }));
+    return;
+  }
+  if (f.type === 'hello') {
+    imStatus('人工客服通道已连接');
+    imRetry = 0;
+    loadImHistory();
+    if (imConv) imSocket.send(JSON.stringify({ type: 'read', conversation_id: imConv.id, last_id: imMaxId }));
+    return;
+  }
+  if (f.type === 'message' && f.message) {
+    const m = f.message;
+    if (m.id <= imMaxId) return;
+    imMaxId = m.id;
+    // 自己发的消息已有气泡：按 client_msg_id 就地确认，不再追加一条
+    // （ack 可能先于 message 到达并清掉 pending 态，因此查全量而非只查 pending）
+    if (!settleImPending(m.client_msg_id)) {
+      appendImBubble(m.sender_type, m.content, false);
+    }
+    if (m.sender_type !== 'user' && imConv && imSocket && imSocket.readyState === 1) {
+      imSocket.send(JSON.stringify({ type: 'read', conversation_id: imConv.id, last_id: imMaxId }));
+    }
+    return;
+  }
+  if (f.type === 'ack') settleImPending(f.client_msg_id);
+  if (f.type === 'conversation' && f.conversation) {
+    imConv = f.conversation;
+    setImUnread(f.conversation.unread_user || 0);
+    return;
+  }
+  if (f.type === 'presence') {
+    imStatus(f.agent_online ? '客服在线' : '客服暂时离线，留言会保留');
+    return;
+  }
+  if (f.type === 'typing') { showImTyping(); return; }
+  if (f.type === 'error') { imStatus('发送失败：' + (f.message || '未知错误')); return; }
+}
+
+function scheduleImReconnect() {
+  if (imTimer) return;
+  const delay = Math.min(30000, 1000 * Math.pow(2, imRetry++));
+  imStatus('连接已断开，' + Math.round(delay / 1000) + ' 秒后重连…');
+  imTimer = setTimeout(function () { imTimer = null; connectIm(); }, delay);
+}
+
+async function connectIm() {
+  if (!getToken() || (imSocket && imSocket.readyState <= 1)) return;
+  let data;
+  try {
+    const resp = await fetch('/api/im/ticket', { method: 'POST', headers: authHeaders() });
+    if (!resp.ok) { scheduleImReconnect(); return; }
+    data = await resp.json();
+  } catch (e) { scheduleImReconnect(); return; }
+  imConv = data.conversation;
+  const url = wsBase() + (wsBase().indexOf('?') === -1 ? '?' : '&') + 'ticket=' + encodeURIComponent(data.ticket);
+  const ws = new WebSocket(url);
+  imSocket = ws;
+  ws.onmessage = function (e) {
+    try { frameToIm(JSON.parse(e.data)); } catch (err) { /* 忽略坏帧 */ }
+  };
+  ws.onerror = function () { imStatus('连接异常，正在重连…'); };
+  ws.onclose = function () {
+    imSocket = null;
+    scheduleImReconnect();
+  };
+}
+
+async function sendImMessage(text) {
+  if (!text) return;
+  const cmid = 'w-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 9);
+  if (imSocket && imSocket.readyState === 1 && imConv) {
+    imSocket.send(JSON.stringify({
+      type: 'send', conversation_id: imConv.id, client_msg_id: cmid, content: text
+    }));
+    appendImBubble('user', text, true, cmid);   // 发送中（ack/message 到达后按 cmid 就地确认）
+  } else {
+    // WS 不可用：HTTP 兜底发送，重连后 after_id 补齐显示
+    try {
+      if (!imConv) {
+        const r = await fetch('/api/im/conversations', { method: 'POST', headers: authHeaders() });
+        if (!r.ok) throw new Error('会话不可用');
+        imConv = await r.json();
+      }
+      const r = await fetch('/api/im/conversations/' + encodeURIComponent(imConv.id) + '/message', {
+        method: 'POST',
+        headers: Object.assign({ 'Content-Type': 'application/json' }, authHeaders()),
+        body: JSON.stringify({ content: text, client_msg_id: cmid })
+      });
+      if (!r.ok) throw new Error('发送失败');
+      const d = await r.json();
+      const saved = d.message || {};
+      if (saved.id) imMaxId = Math.max(imMaxId, saved.id);  // 防止重连补齐时重复渲染
+      if (!findImBubble(cmid)) appendImBubble('user', text, false, cmid);
+      imStatus('已离线留言，连接恢复后自动同步');
+    } catch (e) {
+      imStatus('发送失败，请稍后重试');
+    }
+  }
+}
+
+document.getElementById('chat-tabs').addEventListener('click', function (e) {
+  const btn = e.target.closest('button[data-chat-tab]');
+  if (!btn) return;
+  const human = btn.dataset.chatTab === 'human';
+  document.querySelectorAll('#chat-tabs .chat-tab').forEach(function (b) {
+    b.classList.toggle('active', b === btn);
+  });
+  document.getElementById('tab-ai').hidden = human;
+  document.getElementById('tab-human').hidden = !human;
+  if (human) {
+    connectIm();
+    loadImHistory();
+    document.getElementById('im-input').focus();
+  }
+});
+
+const imInput = document.getElementById('im-input');
+imInput.addEventListener('input', function () {
+  if (imSocket && imSocket.readyState === 1 && imConv) {
+    imSocket.send(JSON.stringify({ type: 'typing', conversation_id: imConv.id }));
+  }
+});
+document.getElementById('im-form').addEventListener('submit', function (e) {
+  e.preventDefault();
+  const text = imInput.value.trim();
+  if (!text) return;
+  imInput.value = '';
+  sendImMessage(text);
+});
+
+function initIm() {
+  // 启动时只拉会话与历史，不主动占用长连接；切到人工客服 tab 才握手
+  fetch('/api/im/conversations', { headers: authHeaders() }).then(function (r) {
+    return r.ok ? r.json() : null;
+  }).then(function (d) {
+    if (d && d.items && d.items.length) { imConv = d.items[0]; setImUnread(imConv.unread_user || 0); }
+    loadImHistory();
+  }).catch(function () { /* 后端不可达时保持欢迎语 */ });
+}
+
 document.getElementById('orders-open').addEventListener('click', showOrders);
 document.getElementById('orders-prev').addEventListener('click', function () {
   if (ordersOffset > 0) { ordersOffset = Math.max(0, ordersOffset - ORDERS_PAGE_SIZE); loadOrders(); }
@@ -1321,6 +1571,7 @@ async function bootstrap() {
   } catch (e) { /* 后端不可达时仍尝试加载，由页面给出可读提示 */ }
   loadOptions();
   restoreChatHistory();
+  initIm();
   // 收银台支付成功后回跳 index.html?open_orders=1 时自动展开订单中心
   if (new URLSearchParams(window.location.search).get('open_orders') === '1') showOrders();
 }

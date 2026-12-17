@@ -4,11 +4,14 @@
 set -eu
 API_BASE="${API_BASE_URL:-}"
 TMAP_KEY="${TMAP_KEY:-}"
+WS_BASE="${WS_BASE_URL:-/api/im/ws}"
 cat > /usr/share/nginx/html/config.js <<EOF
 window.__API_BASE__ = '${API_BASE}';
 window.__TMAP_KEY__ = '${TMAP_KEY}';
+window.__WS_BASE__ = '${WS_BASE}';
 EOF
 echo "frontend API base = '${API_BASE}'"
+echo "frontend IM websocket = '${WS_BASE}'"
 if [ -n "${TMAP_KEY}" ]; then
   echo "frontend TMAP_KEY configured"
 else

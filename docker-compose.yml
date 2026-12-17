@@ -45,6 +45,10 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       # 房源图片持久化目录（命名卷，容器重建不丢图）
       UPLOAD_DIR: /app/uploads
+      # 即时通讯 WebSocket 参数
+      IM_TICKET_TTL_SECONDS: ${IM_TICKET_TTL_SECONDS:-60}
+      IM_WS_HEARTBEAT_SECONDS: ${IM_WS_HEARTBEAT_SECONDS:-30}
+      IM_RATE_LIMIT: ${IM_RATE_LIMIT:-10}
     depends_on:
       db:
         condition: service_healthy
@@ -66,6 +70,8 @@ services:
       API_BASE_URL: ${API_BASE_URL:-http://localhost:${BACKEND_PORT:-8000}}
       # 腾讯位置服务 Web 端 Key（地图找房使用）；留空则地图入口自动降级为列表视图
       TMAP_KEY: ${TMAP_KEY:-}
+      # 即时通讯 WebSocket 地址：默认同源 /api/im/ws（Nginx Upgrade 反代到 backend）
+      WS_BASE_URL: ${WS_BASE_URL:-/api/im/ws}
     depends_on:
       - backend
     ports:

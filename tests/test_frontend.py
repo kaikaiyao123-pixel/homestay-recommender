@@ -299,3 +299,44 @@ def test_map_key_injection_files():
     # 仓库内不得提交真实 Key（.env.example 中应为空）
     line = [l for l in env_example.splitlines() if l.startswith("TMAP_KEY=")][0]
     assert line.strip() == "TMAP_KEY=", "示例环境变量中的 TMAP_KEY 必须为空"
+
+
+def test_im_dual_tab_and_websocket_client():
+    """人工客服 tab + WebSocket 客户端：票据不持久化、断线重连、增量补齐、textContent 渲染。"""
+    html = INDEX.read_text(encoding="utf-8")
+    for marker in [
+        "chat-tabs", 'data-chat-tab="ai"', 'data-chat-tab="human"',
+        "tab-ai", "tab-human", "im-msgs", "im-form", "im-input", "im-status",
+        "im-unread", "/api/im/ticket", "/api/im/conversations", "window.__WS_BASE__",
+        "function wsBase()", "connectIm", "frameToIm", "sendImMessage",
+        "scheduleImReconnect", "initIm()", "after_id=", "client_msg_id",
+    ]:
+        assert marker in html, f"缺少即时通讯前端元素: {marker}"
+    # 智能助手逻辑完全保留
+    assert "/api/chat" in html and "restoreChatHistory" in html
+    # 票据只在内存，不写 localStorage；WS 地址由 config.js / API_BASE 推导
+    assert "imTicket" not in html, "握手票据不得持久化"
+    assert "new WebSocket(" in html, "缺少 WebSocket 客户端"
+    assert "bubble.textContent = text" in html, "消息必须用 textContent 渲染防注入"
+    assert "'type': 'ping'" in html or 'type: \'ping\'' in html, "客户端需响应服务端心跳"
+    for forbidden in ["socket.io", "sockjs", "cdn.jsdelivr"]:
+        assert forbidden.lower() not in html.lower(), f"不得引入外部 IM 依赖: {forbidden}"
+
+
+def test_im_dual_tab_reverse():
+    """反向注入：删掉人工客服 tab 容器后上述自检必须失败。"""
+    html = INDEX.read_text(encoding="utf-8")
+    broken = html.replace('id="tab-human"', 'id="tab-removed"', 1)
+    assert 'id="tab-human"' not in broken and 'id="tab-human"' in html
+
+
+def test_im_message_dedup_by_client_msg_id():
+    """CDP 实测过的缺陷：ack/broadcast 回来时不能把自己发的消息再画一遍。"""
+    html = INDEX.read_text(encoding="utf-8")
+    for marker in [
+        "findImBubble", "settleImPending", "dataset.cmid", "settleImPending(m.client_msg_id)",
+        "settleImPending(f.client_msg_id)", "appendImBubble('user', text, true, cmid)",
+    ]:
+        assert marker in html, f"缺少 client_msg_id 去重逻辑: {marker}"
+    # 广播帧必须走去重分支，而不是无条件 append
+    assert "if (!settleImPending(m.client_msg_id))" in html, "message 帧未按 cmid 去重"

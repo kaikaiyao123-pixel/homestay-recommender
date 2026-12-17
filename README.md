@@ -31,16 +31,17 @@
 - **在线支付（Mock 收银台）**：下单先锁库存进入 `pending_payment`，15 分钟内完成支付才确认订单，超时自动关闭并释放房间；独立收银台 `pay.html` 展示金额、倒计时与模拟二维码，支持模拟支付成功/失败/取消；支付确认与网关回调均为条件更新幂等，回调验签 + 金额校验，已支付订单入住日前取消全额退款；支付网关抽象为可插拔 Provider（默认 Mock），真实网关按 `PAYMENT_PROVIDER` 切换
 - **订单中心**：「我的订单」按身份隔离展示历史预订（状态徽章、入住/离店日期、晚数、总价、订单号、支付状态与时间线），待支付订单提供「去支付/取消订单」，已支付订单提供入住/退房/取消退款，支持分页、状态筛选与累计消费统计；订单只从 JWT 解析身份（后端兼容游客凭证），客户端无法查他人订单
 - **智能客服**：右下角悬浮图标发起自然语言对话，客服可查房源/余量/反馈并给具体方案；只读不代订，会话按用户隔离，无密钥时离线降级
+- **即时通讯**：悬浮面板「智能助手 / 人工客服」双 tab；每位用户一个固定会话，用户与运营真人客服通过 WebSocket 实时双向聊天，含一次性握手票据、Origin 白名单、心跳、输入中、已读回执与未读数；消息先落库再广播且 `client_msg_id` 幂等，断线指数退避重连并按 `after_id` 增量补齐；后台第八视图「即时通讯工作台」支持接单/关闭/回复与审计；与 AI 客服会话表完全隔离
 
 ## 技术栈
 
 - **前后端分离**：前端 Nginx 独立托管，后端 FastAPI 纯 API，通过 CORS 跨域通信
 - 后端：Python 3.12+ / FastAPI + SQLAlchemy Core + PyJWT
 - 数据库：**PostgreSQL 16**（生产/docker）+ SQLite（本地与测试，零配置）
-- 前端：原生 HTML/CSS/JS 单页（零构建；除地图按需加载腾讯官方 SDK 外无外部依赖），`config.js` 注入 API 基址与地图 Key
+- 前端：原生 HTML/CSS/JS 单页（零构建；除地图按需加载腾讯官方 SDK 外无外部依赖），`config.js` 注入 API 基址、地图 Key 与 WebSocket 地址
 - 认证：JWT（HS256）+ pbkdf2_hmac 加盐哈希（200000 轮）+ 恒定时间比较
 - 编排：Docker Compose 一键拉起 db + backend + frontend
-- 测试：pytest + FastAPI TestClient（317 项，含 CI 配置自检、鉴权越权矩阵、生产密钥强制、独立登录页自检、收银台自检、支付幂等与回调验签、地图找房与合规自检、JSON 解析容错、订单列表闭环、Docker 前端页面完整性）
+- 测试：pytest + FastAPI TestClient（338 项，含即时通讯票据/实时帧/限流自检、CI 配置自检、鉴权越权矩阵、生产密钥强制、独立登录页自检、收银台自检、支付幂等与回调验签、地图找房与合规自检、JSON 解析容错、订单列表闭环、Docker 前端页面完整性）
 - CI：GitHub Actions，push/PR 时在 Python 3.11/3.12/3.13 三个版本自动跑测试
 
 ## 启动
@@ -62,7 +63,7 @@ http://localhost:8080
 ```
 
 `docker compose down` 停止；数据保存在命名卷 `pgdata`，重建容器不丢数据。
-前端 API 基址由 `API_BASE_URL` 注入到 `config.js`，跨域来源由 `CORS_ORIGINS` 控制。
+前端 API 基址由 `API_BASE_URL` 注入到 `config.js`，跨域来源由 `CORS_ORIGINS` 控制；即时通讯 WebSocket 走同源 `/api/im/ws`（Nginx Upgrade 反代到后端），地址由 `WS_BASE_URL` 注入。
 
 ### 方式 B：本地单端口（SQLite，零配置，适合开发/测试）
 
@@ -88,7 +89,7 @@ http://localhost:8000
 pytest tests/ -q
 ```
 
-当前共 317 项测试，覆盖数据模型、推荐算法、API 接口、用户隔离、反馈幂等性、输入校验、冷启动降级、JWT 认证、鉴权防串号（越权矩阵）、生产密钥强制、游客迁移、模型层、大模型客户端、Agent Loop、库存并发预订、智能客服、PostgreSQL 时间戳迁移、多日预订与按夜库存、并发抢房与整单回滚、幂等重放、取消回补、入住/退房状态机、逾期未入住、订单越权隔离、旧数据迁移、在线支付（下单锁库存、Mock 支付成功/失败/重试、支付幂等、回调验签与金额校验、超时释放、待支付取消、已支付退款、支付与取消并发竞态、支付越权隔离）、地图找房（GCJ-02 坐标合法性、视野/标签/价格过滤、按日期余量、参数校验）、房源图片（纯标准库校验 JPG/PNG/WebP 魔数与尺寸、批量上传、管理员越权矩阵、封面唯一、排序/删除同步删文件、静态托管 nosniff）、运营后台（角色矩阵、停用用户 token 失效、审计日志、房源覆盖层与下架兼容、库存容量边界、管理员代办与强制退款幂等、指标与财务对账、趋势按北京时间分组、设置白名单与运行时生效）、管理后台多视图自检与反向注入、前端自检、强制登录自检、独立登录页自检、收银台自检、地图 UI 与合规自检、JSON 解析容错、订单列表闭环、CI 配置自检、Docker 前端页面完整性、作品集交付物自检。
+当前共 338 项测试，覆盖数据模型、推荐算法、API 接口、用户隔离、反馈幂等性、输入校验、冷启动降级、JWT 认证、鉴权防串号（越权矩阵）、生产密钥强制、游客迁移、模型层、大模型客户端、Agent Loop、库存并发预订、智能客服、PostgreSQL 时间戳迁移、多日预订与按夜库存、并发抢房与整单回滚、幂等重放、取消回补、入住/退房状态机、逾期未入住、订单越权隔离、旧数据迁移、在线支付（下单锁库存、Mock 支付成功/失败/重试、支付幂等、回调验签与金额校验、超时释放、待支付取消、已支付退款、支付与取消并发竞态、支付越权隔离）、地图找房（GCJ-02 坐标合法性、视野/标签/价格过滤、按日期余量、参数校验）、房源图片（纯标准库校验 JPG/PNG/WebP 魔数与尺寸、批量上传、管理员越权矩阵、封面唯一、排序/删除同步删文件、静态托管 nosniff）、运营后台（角色矩阵、停用用户 token 失效、审计日志、房源覆盖层与下架兼容、库存容量边界、管理员代办与强制退款幂等、指标与财务对账、趋势按北京时间分组、设置白名单与运行时生效）、即时通讯（一次性票据/过期与伪造拒绝、Origin 白名单、双连接实时收发、消息幂等与增量补齐、内容与限流、越权串号、已读未读、viewer 只读与接单关闭审计、AI 客服隔离）、管理后台多视图自检与反向注入、前端自检、强制登录自检、独立登录页自检、收银台自检、地图 UI 与合规自检、JSON 解析容错、订单列表闭环、CI 配置自检、Docker 前端页面完整性、作品集交付物自检。
 
 ## API 一览
 
@@ -121,6 +122,14 @@ pytest tests/ -q
 | GET | `/api/bookings/count` | 预订流水条数（可按 `listing_id` 过滤） |
 | POST | `/api/chat` | 智能客服对话，返回 `reply`/`session_id`/`mode`/`tools_used` |
 | GET | `/api/chat/history` | 读取客服会话历史（需 `session_id` + `client_id`，按身份隔离） |
+| POST | `/api/im/ticket` | 用 JWT 换 60 秒一次性 WS 握手票据（票据只存前端内存） |
+| WS | `/api/im/ws?ticket=...` | 即时通讯实时通道：`send`/`ack`/`message`/`typing`/`read`/`presence`/`ping`，关闭码 4401/4403 |
+| POST · GET | `/api/im/conversations` | 创建/复用固定会话；我的会话列表（未读数、最后一条） |
+| GET | `/api/im/conversations/{id}/messages` | `after_id` 增量拉取消息（断线补齐），仅本人或后台角色 |
+| POST | `/api/im/conversations/{id}/message` · `/read` | 用户 HTTP 发送兜底（WS 断开时）与已读回执 |
+| GET | `/api/admin/im/conversations` | **后台**：全用户会话列表（用户名、未读、最后消息、状态筛选） |
+| GET | `/api/admin/im/conversations/{id}/messages` | **后台**：工作台会话消息（view 及以上） |
+| POST | `/api/admin/im/conversations/{id}/assign` · `/close` · `/message` | **运营**：接单 / 关闭（写审计）/ HTTP 回复兜底 |
 | GET | `/api/admin/listings` | **管理员**：房源列表 + 图片数量与封面缩略图 |
 | GET | `/api/admin/listings/{id}/images` | **管理员**：房源图片管理列表 |
 | POST | `/api/admin/listings/{id}/images` | **管理员**：`multipart/form-data` 批量上传（单次 ≤ 10 张），返回新记录与逐文件错误 |
@@ -279,6 +288,16 @@ Docker Compose 部署时，backend 服务会从 `.env` 读取上述四个 `LLM_*
 
 > 说明：本部署为纯静态前端 + 自有 Key 模式，Key 会出现在 `config.js` 中（前端可见），因此**务必配置 Referer 白名单**并只放在 `.env`；不要把真实 Key 提交到仓库。若暂不申请 Key，地图入口会自动降级为列表视图，其余功能不受影响。相关环境变量：`TMAP_KEY`（`docker-compose.yml` 已透传到 frontend 容器）。
 
+## 即时通讯（WebSocket）
+
+前台悬浮面板分「智能助手」（原 `/api/chat` 逻辑完全不变）与「人工客服」两个 tab；后台 `admin.html` 增加第八个视图「即时通讯工作台」。每位用户只有一个固定会话（`im_conversations` 的 `client_id` 唯一索引），消息与在线状态与 AI 客服的 `chat_sessions` / `chat_messages` 完全隔离。
+
+**实时通道**：浏览器 WebSocket 不能带自定义头，所以先用 `POST /api/im/ticket`（带 `Authorization`）换一个 60 秒一次性票据，再以 `WS /api/im/ws?ticket=...` 握手，服务端立即销毁票据；握手时手工比对 `Origin` 白名单（CORS 对 WS 不生效）防跨站 WebSocket 劫持。身份只从票据解析，客户端声称的 `sender_id` 一律忽略；用户只能进自己的会话，客服订阅 `@agents` 广播频道。
+
+**可靠性**：消息先落库（`client_msg_id` 唯一键幂等）→ 回 `ack` → 广播 `message`；重复提交只重发 `ack`。断线后指数退避重连（1s→30s），用 `after_id` 增量补齐；WS 不可用时用户与客服都有 HTTP 发送兜底。心跳 30s ping、连续 3 次无响应剔除；在线状态、输入中、已读回执与未读数由内存 `ConnectionManager` + 会话表维护，容器重启后自动重建。
+
+**安全与部署**：单条 ≤ 2000 字、10 条/10 秒/连接限流；消息一律 `textContent` 渲染；票据不写 localStorage；停用用户签票与握手均被拒。Nginx 用 `location /api/im/ws` 反代并透传 `Upgrade`/`Connection`、`proxy_buffering off`、`proxy_read_timeout 3600s`；`config.js` 注入 `window.__WS_BASE__`（默认同源 `/api/im/ws`，可用 `WS_BASE_URL` 覆盖）。`requirements.txt` 增加 `websockets>=12.0,<14`（uvicorn `--ws auto` 探测所需，唯一新增依赖）；可调参数见 `.env.example` 的 `IM_TICKET_TTL_SECONDS` / `IM_WS_HEARTBEAT_SECONDS` / `IM_RATE_LIMIT`。
+
 ## 智能客服
 
 右下角悬浮图标打开聊天面板，用户用自然语言提问。客服复用 `app/llm.py` 与 Agent 的工具循环，拥有四个**只读**工具：房源检索（含实时余量）、历史反馈、偏好推荐、预订流水。它会先查真实数据再作答，例如"大理洱海边白族院落还剩 2 间，符合湖景偏好，建议点击卡片预订"。
@@ -292,11 +311,12 @@ Docker Compose 部署时，backend 服务会从 `.env` 读取上述四个 `LLM_*
 
 ## MVP 范围之外
 
-真实支付网关对接（当前为自建 Mock 收银台，已抽象 Provider 接口）、即时通讯、多端 App、向量检索 / RAG（当前为规则 + ItemCF + Agent 工具调用）。
+真实支付网关对接（当前为自建 Mock 收银台，已抽象 Provider 接口）、多端 App、向量检索 / RAG（当前为规则 + ItemCF + Agent 工具调用）。
 
 ## 项目亮点（作品集）
 
-- **完整的工程闭环**：每个功能模块独立 commit + 配套测试，共 60 个 commit，317 项测试全绿
+- **完整的工程闭环**：每个功能模块独立 commit + 配套测试，共 61 个 commit，338 项测试全绿
+- **即时通讯闭环**：WebSocket 一次性票据握手 + Origin 白名单 + 心跳重连 + 幂等落库广播 + `after_id` 断线补齐，真人客服工作台与 AI 助手双 tab 并存
 - **支付闭环**：Mock 收银台 + 可插拔 Provider，覆盖下单锁库存、15 分钟超时释放、支付幂等、回调验签与金额校验、取消退款与支付/取消并发竞态
 - **地图找房**：腾讯地图 GL JS 合规接入 + GCJ-02 近似坐标 + 内联 SVG 价格气泡，按日期显示余量并支持标记直接预订，无 Key 自动降级列表视图
 - **可审计的 AI 决策**：Agent loop 逐轮记录思考与工具观察，真实大模型与离线降级两条路径共用同一套循环，异常一律降级不 500

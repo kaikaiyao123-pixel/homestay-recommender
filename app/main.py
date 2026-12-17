@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 
-from app import auth, images
+from app import auth, images, im
 from app.agent import AgentRecommendation, run_agent
 from app.chat import ChatResponse, run_chat
 from app.database import (
@@ -1497,6 +1497,10 @@ async def _uploads_nosniff(request: Request, call_next):
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["Cache-Control"] = "public, max-age=86400"
     return resp
+
+
+# 即时通讯 HTTP 接口与 WebSocket 通道（必须在静态挂载前注册）
+app.include_router(im.router)
 
 
 # 静态前端放在最后挂载，避免拦截 API 路由。

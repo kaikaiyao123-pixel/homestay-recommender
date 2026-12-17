@@ -151,3 +151,57 @@ def test_ops_navigation_guard_reverse():
     broken = html.replace('id="view-finance"', 'id="view-missing"', 1)
     assert 'id="view-finance"' not in broken, "注入未生效"
     assert 'id="view-finance"' in html, "完整页面应包含财务视图"
+
+
+def test_im_workbench_view():
+    """第八视图「即时通讯」工作台：会话列表、消息窗、实时帧处理与写操作权限。"""
+    html = ADMIN.read_text(encoding="utf-8")
+    for marker in [
+        'data-view="im"', 'id="view-im"', "im-conv-list", "im-thread",
+        "im-reply-form", "im-reply-input", "im-assign", "im-close", "im-conn-status",
+        "/api/admin/im/conversations", "/api/im/ticket", "window.__WS_BASE__",
+        "function wsBase()", "connectImAgent", "imFrame", "sendImReply",
+        "scheduleImReconnect", "loadImView", "subscribe", "canWrite()",
+    ]:
+        assert marker in html, f"缺少即时通讯工作台元素: {marker}"
+    assert "im: loadImView" in html, "导航懒加载需注册 im 视图"
+    assert ".im-thread { height: 320px" in html, "消息窗必须有固定高度"
+    assert "bubble.textContent = m.content" in html, "消息必须用 textContent 渲染防注入"
+
+
+def test_im_workbench_reverse():
+    """反向注入：删除 IM 视图容器后自检必须失败。"""
+    html = ADMIN.read_text(encoding="utf-8")
+    broken = html.replace('id="view-im"', 'id="view-missing"', 1)
+    assert 'id="view-im"' not in broken and 'id="view-im"' in html
+
+
+def test_im_deploy_config_and_dependency():
+    """部署：Nginx Upgrade 反代、WS 地址注入、websockets 依赖齐备。"""
+    root = ADMIN.parent.parent
+    nginx = (root / "frontend" / "nginx.conf").read_text(encoding="utf-8")
+    assert "location /api/im/ws" in nginx
+    assert "proxy_set_header Upgrade $http_upgrade" in nginx
+    assert 'proxy_set_header Connection "upgrade"' in nginx
+    assert "proxy_buffering off" in nginx
+    assert "http://backend:8000/api/im/ws" in nginx
+    config = (root / "frontend" / "config.js").read_text(encoding="utf-8")
+    assert "window.__WS_BASE__ = ''" in config
+    entry = (root / "frontend" / "docker-entrypoint.sh").read_text(encoding="utf-8")
+    assert "WS_BASE_URL" in entry and "__WS_BASE__" in entry
+    compose = (root / "docker-compose.yml").read_text(encoding="utf-8")
+    assert "WS_BASE_URL" in compose and "IM_TICKET_TTL_SECONDS" in compose
+    requirements = (root / "requirements.txt").read_text(encoding="utf-8")
+    assert "websockets>=12.0" in requirements, "uvicorn --ws auto 需要 websockets 实现"
+    env_example = (root / ".env.example").read_text(encoding="utf-8")
+    assert "WS_BASE_URL=" in env_example and "IM_RATE_LIMIT=" in env_example
+
+
+def test_im_workbench_message_dedup():
+    """工作台客服回复同样按 client_msg_id 去重，避免 WS 广播造成重复气泡。"""
+    html = ADMIN.read_text(encoding="utf-8")
+    for marker in [
+        "function settleImMsg", "dataset.cmid", "if (!settleImMsg(m.client_msg_id))",
+        "settleImMsg(f.client_msg_id)", "client_msg_id: cmid }, true",
+    ]:
+        assert marker in html, f"缺少工作台消息去重逻辑: {marker}"

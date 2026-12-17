@@ -177,6 +177,11 @@ document.getElementById('auth-form').addEventListener('submit', async function (
   }
 });
 
+// 顶部两个 tab 必须可点击切换登录/注册模式（此前只绑了 switch-link，
+// 直接点 tab 无反应，导致用户以为登录注册失效）。
+document.getElementById('tab-login').addEventListener('click', function () { setMode('login'); });
+document.getElementById('tab-register').addEventListener('click', function () { setMode('register'); });
+
 setMode(param('mode') === 'register' ? 'register' : 'login');
 ensureVisitor();
 </script>

@@ -111,3 +111,16 @@ def test_dockerfile_copies_all_html_pages():
     for name in html_files:
         assert name in copy_line, \
             f"Dockerfile 未拷贝 {name}（当前 COPY 行: {copy_line!r}），容器部署后该页面不可用"
+
+
+def test_login_tabs_bound_to_click():
+    """回归：登录页顶部「登录/注册」tab 按钮曾无 click 绑定，点击无法切换模式。
+
+    用户点「注册」tab 无反应，实际仍以登录模式提交 -> 报"用户名或密码错误"。
+    断言两个 tab 按钮都通过 addEventListener 绑定了 click 并调用 setMode。
+    """
+    html = LOGIN.read_text(encoding="utf-8")
+    for tab_id, mode in (("tab-login", "login"), ("tab-register", "register")):
+        assert f"'{tab_id}'" in html, f"缺少 {tab_id} 按钮"
+        assert f"addEventListener('click', function () {{ setMode('{mode}')" in html, \
+            f"{tab_id} 未绑定 click -> setMode('{mode}')，点击 tab 将无法切换模式"

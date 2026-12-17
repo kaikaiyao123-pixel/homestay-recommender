@@ -175,3 +175,8 @@ def test_orders_center_ui_present():
         "我的订单", "预订成功！是否查看我的订单？",
     ]:
         assert marker in html, f"缺少订单中心元素: {marker}"
+    # 订单读写两端身份必须一致：订单请求须携带 client_id，否则无凭证时
+    # 预订记在 client-xxx、订单却查 anonymous，出现"预订后看不到订单"。
+    assert "/api/orders/stats?client_id=" in html, "订单统计请求缺少 client_id"
+    orders_call = html[html.index("/api/orders?limit="):html.index("/api/orders?limit=") + 160]
+    assert "encodeURIComponent(getClientId())" in orders_call, "订单列表请求缺少 client_id"

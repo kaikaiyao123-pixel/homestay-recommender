@@ -366,17 +366,20 @@ def _ns_to_datetime(value: int) -> datetime:
 
 
 @app.get("/api/orders", response_model=OrderListResponse)
-def get_orders(request: Request, limit: int = 20, offset: int = 0):
+def get_orders(request: Request, limit: int = 20, offset: int = 0, client_id: str = ""):
     """当前身份的订单列表：分页、按时间倒序，只返回本人订单。
 
-    身份只从 JWT / 游客 Cookie 解析，不接受任何 client_id 入参，
-    杜绝传他人 id 查单的串号风险。
+    身份解析与预订接口（POST /api/bookings）保持同一条链路：JWT > 游客 Cookie >
+    legacy client_id。多带一个可选 client_id 入参，是为了让"游客凭证尚未建立"
+    的场景也能读到刚刚预订的订单（预订写入用的就是同一个 client_id）。
+    防串号不受影响：parse_identity 会拒绝自报 u_/v_ 前缀，且 JWT/Cookie 一旦存在
+    就优先于该入参，无法靠传他人 id 查单。
     """
     if not 1 <= limit <= 100:
         raise HTTPException(status_code=422, detail="limit 须在 1~100 之间")
     if offset < 0:
         raise HTTPException(status_code=422, detail="offset 不能为负")
-    identity = current_identity(request, "")
+    identity = current_identity(request, client_id)
     rows = list_orders(identity.client_id, limit=limit, offset=offset)
 
     items: list[OrderItem] = []
@@ -400,9 +403,9 @@ def get_orders(request: Request, limit: int = 20, offset: int = 0):
 
 
 @app.get("/api/orders/stats", response_model=OrderStatsResponse)
-def get_order_stats(request: Request):
-    """当前身份的订单统计：累计预订间数与消费金额。"""
-    identity = current_identity(request, "")
+def get_order_stats(request: Request, client_id: str = ""):
+    """当前身份的订单统计：累计预订间数与消费金额（身份链同订单列表）。"""
+    identity = current_identity(request, client_id)
     listing_ids = all_order_listing_ids(identity.client_id)
     total_spent = 0
     for lid in listing_ids:

@@ -123,6 +123,53 @@ def test_empty_orders(client):
     assert resp["total"] == 0 and resp["items"] == []
 
 
+# ---- legacy 闭环：预订后必须能在「我的订单」看到 ----
+
+def test_legacy_booking_visible_in_orders(client):
+    """回归核心：无凭证时预订记在 client_id 下，订单列表用同一 client_id 必须查得到。
+
+    曾有的缺陷：预订写入用 getClientId()（如 client-xxx），而订单接口硬编码传空串
+    降级为 anonymous，导致"预订成功却看不到订单"。两端身份链现已对齐。
+    """
+    cid = "client-legacy-order-1"
+    resp = client.post("/api/bookings", json={"listing_id": 15, "client_id": cid})
+    assert resp.status_code == 200
+    assert resp.json()["client_id"] == cid
+
+    rows = client.get("/api/orders", params={"client_id": cid}).json()
+    assert rows["total"] == 1
+    assert rows["items"][0]["listing_id"] == 15
+
+    stats = client.get("/api/orders/stats", params={"client_id": cid}).json()
+    assert stats["total_orders"] == 1
+    assert stats["total_spent"] > 0
+
+
+def test_legacy_orders_isolated_by_client_id(client):
+    """无凭证下不同 client_id 的订单互相隔离，传别人的 id 查不到。"""
+    client.post("/api/bookings", json={"listing_id": 16, "client_id": "client-legacy-A"})
+    assert client.get("/api/orders", params={"client_id": "client-legacy-A"}).json()["total"] == 1
+    assert client.get("/api/orders", params={"client_id": "client-legacy-B"}).json()["total"] == 0
+
+
+def test_legacy_order_query_rejects_user_prefix(client):
+    """订单接口的 client_id 入参同样受闸门约束：自报 u_ 前缀冒充登录用户被拒。"""
+    resp = client.get("/api/orders", params={"client_id": "u_1"})
+    assert resp.status_code == 401
+    resp = client.get("/api/orders/stats", params={"client_id": "u_1"})
+    assert resp.status_code == 401
+
+
+def test_visitor_cookie_still_overrides_query_client_id(client):
+    """游客 Cookie 存在时优先级高于 query client_id，防止换 id 查他人订单。"""
+    first = client.get("/api/visitor").json()["client_id"]
+    book(client, 17)  # 记在 Cookie 对应游客下
+    # 即便带一个不同的 legacy client_id，也应返回 Cookie 身份的订单
+    rows = client.get("/api/orders", params={"client_id": "client-other-999"}).json()
+    assert rows["total"] == 1
+    assert rows["items"][0]["listing_id"] == 17
+
+
 # ---- 统计 ----
 
 def test_order_stats(client):

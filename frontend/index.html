@@ -483,7 +483,8 @@ async function loadOrders() {
   const pager = document.getElementById('orders-pager');
   listBox.innerHTML = '<p class="empty-orders">加载中…</p>';
   try {
-    const resp = await fetch('/api/orders?limit=' + ORDERS_PAGE_SIZE + '&offset=' + ordersOffset);
+    const resp = await fetch('/api/orders?limit=' + ORDERS_PAGE_SIZE + '&offset=' + ordersOffset +
+      '&client_id=' + encodeURIComponent(getClientId()));
     if (!resp.ok) {
       listBox.innerHTML = '<p class="empty-orders">无法加载订单，请确认已启动后端服务。</p>';
       return;
@@ -526,7 +527,7 @@ async function showOrders() {
   document.getElementById('orders-section').hidden = false;
   // 同时拉取统计卡片数据
   try {
-    const resp = await fetch('/api/orders/stats');
+    const resp = await fetch('/api/orders/stats?client_id=' + encodeURIComponent(getClientId()));
     if (resp.ok) {
       const stats = await resp.json();
       document.getElementById('orders-stat').innerHTML =

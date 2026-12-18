@@ -6,7 +6,10 @@ from pathlib import Path
 ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from build_portfolio import PAGES_URL, REPO_URL, SECTIONS, build_doc, check, reverse_test  # noqa: E402
+from build_portfolio import (  # noqa: E402
+    DESIGN_FILES, DESIGN_OUT, DESIGN_SRC, PAGES_URL, REPO_URL, SECTIONS,
+    build_doc, check, reverse_test, sync_design_pages,
+)
 
 PORTFOLIO = ROOT / "docs" / "portfolio.html"
 INDEX = ROOT / "docs" / "index.html"
@@ -23,6 +26,23 @@ def test_index_matches_portfolio():
     """GitHub Pages 入口须与作品集主页完全一致，避免两处内容漂移。"""
     assert INDEX.read_text(encoding="utf-8") == PORTFOLIO.read_text(encoding="utf-8"), \
         "index.html 与 portfolio.html 内容不一致，请重新运行生成器"
+
+
+def test_design_pages_published():
+    """UI 设计原型须同步到 Pages 发布目录，且与源文件逐字一致。"""
+    doc = INDEX.read_text(encoding="utf-8")
+    assert 'href="design/index.html"' in doc, "作品集缺少 UI 设计入口链接"
+    for f in DESIGN_FILES:
+        published = DESIGN_OUT / f
+        assert published.exists(), "设计页未同步到 Pages 发布目录: %s" % f
+        assert published.read_text(encoding="utf-8") == (DESIGN_SRC / f).read_text(encoding="utf-8"), \
+            "发布的设计页与源文件不一致: %s，请重新运行生成器" % f
+    # 设计总览以相对链接指向其余三份（index.html 是当前页，不链接自身）
+    design_index = (DESIGN_OUT / "index.html").read_text(encoding="utf-8")
+    for f in DESIGN_FILES:
+        if f == "index.html":
+            continue
+        assert 'href="%s"' % f in design_index, "设计总览缺少到 %s 的相对链接" % f
 
 
 def test_checker_passes_on_generated_doc():

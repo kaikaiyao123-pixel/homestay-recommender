@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>栖宿 · 运营后台高保真原型</title>
+<style>
+:root{
+  --bg:#F7F8FA; --surface:#FFFFFF; --surface-2:#F2F4F7;
+  --primary:#2563EB; --primary-600:#1D4ED8; --primary-50:#EFF6FF;
+  --ink:#101828; --ink-2:#475467; --ink-3:#98A2B3;
+  --line:#EAECF0; --line-2:#D0D5DD;
+  --success:#12B76A; --success-bg:#ECFDF3; --warning:#F79009; --warning-bg:#FFFAEB;
+  --danger:#F04438; --danger-bg:#FEF3F2; --violet:#7F56D9; --violet-bg:#F4F3FF;
+  --r-sm:8px; --r-md:12px; --r-lg:16px; --r-pill:999px;
+  --sh-1:0 1px 2px rgba(16,24,40,.05); --sh-2:0 4px 12px rgba(16,24,40,.08);
+  --font:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:var(--font);background:var(--bg);color:var(--ink);line-height:1.5;-webkit-font-smoothing:antialiased}
+.app{display:flex;min-height:100vh}
+.side{width:228px;flex-shrink:0;background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column;position:sticky;top:0;height:100vh}
+.brand{display:flex;align-items:center;gap:10px;padding:20px;border-bottom:1px solid var(--line);font-weight:700;font-size:17px;letter-spacing:-.02em}
+.brand .mark{width:30px;height:30px;border-radius:9px;background:var(--primary);display:grid;place-items:center;color:#fff}
+.brand .mark svg{width:18px;height:18px}
+.brand small{display:block;font-size:10px;color:var(--ink-3);font-weight:400}
+.nav{flex:1;padding:12px;overflow-y:auto}
+.nav .grp{font-size:10px;color:var(--ink-3);font-weight:600;letter-spacing:.08em;margin:12px 8px 6px}
+.nav button{display:flex;align-items:center;gap:11px;width:100%;border:0;background:transparent;padding:10px 12px;border-radius:var(--r-sm);font-size:13px;color:var(--ink-2);cursor:pointer;text-align:left;font-family:var(--font);margin-bottom:2px}
+.nav button:hover{background:var(--surface-2)}
+.nav button.on{background:var(--primary-50);color:var(--primary-600);font-weight:600}
+.nav button svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.nav .dot{margin-left:auto;background:var(--danger);color:#fff;font-size:10px;padding:1px 6px;border-radius:var(--r-pill)}
+.userbar{padding:14px;border-top:1px solid var(--line);display:flex;align-items:center;gap:10px}
+.avatar{width:34px;height:34px;border-radius:50%;background:var(--violet-bg);color:var(--violet);display:grid;place-items:center;font-weight:600;font-size:13px}
+.userbar .nm{font-size:12px;font-weight:600}
+.userbar .rl{font-size:10px;color:var(--ink-3)}
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.top{height:64px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:16px;padding:0 28px;position:sticky;top:0;z-index:20}
+.top h1{font-size:17px;margin:0;letter-spacing:-.01em}
+.top .crumb{font-size:12px;color:var(--ink-3)}
+.top .spacer{flex:1}
+.icon-btn{width:36px;height:36px;border-radius:var(--r-sm);border:1px solid var(--line);background:#fff;display:grid;place-items:center;cursor:pointer;position:relative}
+.icon-btn svg{width:18px;height:18px;stroke:var(--ink-2);fill:none;stroke-width:1.8}
+.icon-btn .dot{position:absolute;top:7px;right:7px;width:6px;height:6px;background:var(--danger);border-radius:50%}
+.content{padding:28px;max-width:1400px;width:100%}
+.view{display:none}
+.view.on{display:block}
+.vhead{display:flex;align-items:end;justify-content:space-between;margin-bottom:22px;flex-wrap:wrap;gap:12px}
+.vhead h2{font-size:22px;margin:0 0 4px;letter-spacing:-.02em}
+.vhead p{margin:0;font-size:13px;color:var(--ink-3)}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:22px}
+.kpi{background:#fff;border:1px solid var(--line);border-radius:var(--r-lg);padding:18px;box-shadow:var(--sh-1)}
+.kpi .lbl{font-size:12px;color:var(--ink-3);display:flex;align-items:center;gap:7px}
+.kpi .lbl i{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;font-style:normal}
+.kpi .lbl svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.8}
+.kpi .val{font-size:26px;font-weight:700;margin:10px 0 4px;letter-spacing:-.02em}
+.kpi .delta{font-size:11px;color:var(--success)}
+.kpi .delta.warn{color:var(--warning)}
+.panel{background:#fff;border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--sh-1);margin-bottom:20px;overflow:hidden}
+.panel .ph{padding:16px 20px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px}
+.panel .ph h3{font-size:14px;margin:0}
+.panel .pb{padding:20px}
+.trend{width:100%;height:220px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;color:var(--ink-3);font-weight:500;font-size:11px;padding:10px 14px;background:var(--surface-2);white-space:nowrap}
+td{padding:12px 14px;border-bottom:1px solid var(--line);white-space:nowrap}
+tr:last-child td{border-bottom:0}
+tbody tr:hover{background:#FAFBFC}
+.badge{font-size:11px;font-weight:600;padding:4px 9px;border-radius:var(--r-pill);display:inline-block}
+.b-green{background:var(--success-bg);color:var(--success)}
+.b-amber{background:var(--warning-bg);color:var(--warning)}
+.b-red{background:var(--danger-bg);color:var(--danger)}
+.b-blue{background:var(--primary-50);color:var(--primary-600)}
+.b-gray{background:var(--surface-2);color:var(--ink-2)}
+.b-violet{background:var(--violet-bg);color:var(--violet)}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.search{padding:8px 12px;border:1px solid var(--line-2);border-radius:var(--r-sm);font-size:12px;min-width:200px;font-family:var(--font);outline:none}
+.btn{border:1px solid var(--line-2);background:#fff;border-radius:var(--r-sm);padding:8px 14px;font-size:12px;color:var(--ink-2);cursor:pointer;font-family:var(--font)}
+.btn.pri{background:var(--primary);color:#fff;border-color:var(--primary)}
+.btn.sm{padding:5px 10px;font-size:11px}
+.bars{display:flex;align-items:flex-end;gap:10px;height:170px;padding-top:10px}
+.bars .b{flex:1;background:var(--primary);border-radius:5px 5px 0 0;position:relative;opacity:.85}
+.bars .b span{position:absolute;bottom:-22px;left:0;right:0;text-align:center;font-size:10px;color:var(--ink-3)}
+.im-wrap{display:grid;grid-template-columns:280px 1fr;gap:0;height:520px}
+.im-list{border-right:1px solid var(--line);overflow-y:auto}
+.im-item{padding:14px;border-bottom:1px solid var(--line);cursor:pointer}
+.im-item.on{background:var(--primary-50)}
+.im-item .r{display:flex;justify-content:space-between;align-items:center}
+.im-item .r b{font-size:13px}
+.im-item .r span{font-size:10px;color:var(--ink-3)}
+.im-item .p{font-size:11px;color:var(--ink-3);margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.im-chat{display:flex;flex-direction:column;min-width:0}
+.im-head{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+.im-head b{font-size:14px}
+.im-head .badge{margin-left:auto}
+.im-msgs{flex:1;overflow-y:auto;padding:18px;background:var(--bg)}
+.im-bub{max-width:70%;padding:9px 12px;border-radius:12px;font-size:13px;margin-bottom:10px;background:#fff;border:1px solid var(--line)}
+.im-bub.me{background:var(--primary);color:#fff;margin-left:auto;border-color:var(--primary)}
+.im-send{display:flex;gap:10px;padding:12px;border-top:1px solid var(--line)}
+.im-send input{flex:1;border:1px solid var(--line-2);border-radius:var(--r-sm);padding:9px 12px;font-size:12px;font-family:var(--font);outline:none}
+.timeline{border-left:2px solid var(--line);padding-left:18px;margin-left:6px}
+.tl-item{position:relative;padding-bottom:18px}
+.tl-item:before{content:"";position:absolute;left:-25px;top:3px;width:10px;height:10px;border-radius:50%;background:var(--primary);border:2px solid #fff}
+.tl-item .t{font-size:12px;font-weight:600}
+.tl-item .m{font-size:11px;color:var(--ink-3)}
+.setting-row{display:flex;align-items:center;justify-content:space-between;padding:14px 0;border-bottom:1px solid var(--line)}
+.setting-row:last-child{border-bottom:0}
+.setting-row .l b{font-size:13px}
+.setting-row .l p{margin:2px 0 0;font-size:11px;color:var(--ink-3)}
+.toggle{width:40px;height:22px;border-radius:var(--r-pill);background:var(--line-2);position:relative;cursor:pointer}
+.toggle.on{background:var(--primary)}
+.toggle:after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .2s}
+.toggle.on:after{left:20px}
+.toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%);background:rgba(16,24,40,.92);color:#fff;font-size:12px;padding:10px 18px;border-radius:var(--r-pill);opacity:0;transition:opacity .25s;z-index:99;pointer-events:none}
+.toast.show{opacity:1}
+.mobile-top{display:none}
+@media(max-width:900px){
+  .side{width:64px}
+  .brand span.btxt,.nav button span.txt,.userbar .info,.nav .grp{display:none}
+  .brand{justify-content:center;padding:20px 0}
+  .nav button{justify-content:center;padding:11px}
+  .nav .dot{display:none}
+  .userbar{justify-content:center}
+  .content{padding:18px}
+  .kpis{grid-template-columns:repeat(2,1fr)}
+  .im-wrap{grid-template-columns:1fr;height:auto}
+  .im-list{display:none}
+}
+@media(max-width:560px){
+  .kpis{grid-template-columns:repeat(2,1fr);gap:10px}
+  .kpi{padding:14px}
+  .kpi .val{font-size:20px}
+  .panel .pb{padding:14px;overflow-x:auto}
+  .top{padding:0 16px}
+  .top .crumb{display:none}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><span class="mark"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22v-7h6v7"/></svg></span><span class="btxt">栖宿 <small>运营中心</small></span></div>
+    <nav class="nav" id="nav">
+      <div class="grp">工作台</div>
+      <button data-v="overview" class="on"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg><span class="txt">概览</span></button>
+      <button data-v="listings"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span class="txt">房源与库存</span></button>
+      <button data-v="orders"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 10h18"/></svg><span class="txt">订单</span><span class="dot">3</span></button>
+      <button data-v="finance"><svg viewBox="0 0 24 24"><path d="M12 2v20M17 6H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H7"/></svg><span class="txt">支付与财务</span></button>
+      <div class="grp">组织与内容</div>
+      <button data-v="users"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0M17 11a3 3 0 0 0 0-6M17 14a5 5 0 0 1 4 5"/></svg><span class="txt">用户与权限</span></button>
+      <button data-v="im"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span class="txt">即时通讯</span><span class="dot">2</span></button>
+      <button data-v="content"><svg viewBox="0 0 24 24"><path d="M4 5h16M4 10h16M4 15h10"/></svg><span class="txt">内容与客服</span></button>
+      <button data-v="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span class="txt">设置与审计</span></button>
+    </nav>
+    <div class="userbar"><div class="avatar">管</div><div class="info"><div class="nm">管理员</div><div class="rl">admin · 全部权限</div></div></div>
+  </aside>
+
+  <div class="main">
+    <div class="top"><h1 id="title">概览</h1><span class="crumb">/ 运营中心</span><div class="spacer"></div>
+      <div class="icon-btn"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span class="dot"></span></div>
+      <div class="icon-btn"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></div>
+    </div>
+    <div class="content">
+
+      <!-- 概览 -->
+      <div class="view on" id="v-overview">
+        <div class="vhead"><div><h2>运营概览</h2><p>实时业务指标与近期趋势 · 数据截至今日</p></div><button class="btn" onclick="toast('已导出报表')">导出报表</button></div>
+        <div class="kpis">
+          <div class="kpi"><div class="lbl"><i style="background:var(--primary-50);color:var(--primary)"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></i>注册用户</div><div class="val">1,284</div><div class="delta">↑ 12.5% 较上周</div></div>
+          <div class="kpi"><div class="lbl"><i style="background:var(--success-bg);color:var(--success)"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9H3z"/></svg></i>在线房源</div><div class="val">40</div><div class="delta">全部可售</div></div>
+          <div class="kpi"><div class="lbl"><i style="background:var(--warning-bg);color:var(--warning)"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 10h18"/></svg></i>订单总数</div><div class="val">856</div><div class="delta">↑ 8.2% 较上周</div></div>
+          <div class="kpi"><div class="lbl"><i style="background:var(--violet-bg);color:var(--violet)"><svg viewBox="0 0 24 24"><path d="M12 2v20M17 6H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H7"/></svg></i>总营收</div><div class="val">¥42.8万</div><div class="delta">↑ 15.3% 较上周</div></div>
+        </div>
+        <div class="panel"><div class="ph"><h3>营收趋势（近 7 日）</h3><span class="badge b-green">实时</span></div><div class="pb">
+          <div class="bars" id="trendBars"></div>
+        </div></div>
+        <div class="panel"><div class="ph"><h3>待办提醒</h3></div><div class="pb">
+          <div class="setting-row"><div class="l"><b>3 笔待支付订单即将超时</b><p>请关注库存保留时间</p></div><span class="badge b-amber">处理</span></div>
+          <div class="setting-row"><div class="l"><b>2 条用户咨询待回复</b><p>人工客服会话</p></div><span class="badge b-blue">查看</span></div>
+          <div class="setting-row"><div class="l"><b>1 套房源库存不足</b><p>鼓浪屿海景老别墅 · 周末</p></div><span class="badge b-red">调整</span></div>
+        </div></div>
+      </div>
+
+      <!-- 房源与库存 -->
+      <div class="view" id="v-listings">
+        <div class="vhead"><div><h2>房源与库存</h2><p>40 套房源 · 上下架与按夜库存管理</p></div><div class="toolbar"><input class="search" placeholder="搜索房源 / 目的地"><button class="btn pri" onclick="toast('新建房源（演示）')">+ 新增房源</button></div></div>
+        <div class="panel"><div class="ph"><h3>房源列表</h3><span class="badge b-gray">第 1 / 4 页</span></div><div class="pb" style="padding:0;overflow-x:auto">
+          <table><thead><tr><th>ID</th><th>房源</th><th>目的地</th><th>价格</th><th>评分</th><th>余量</th><th>状态</th><th>操作</th></tr></thead><tbody id="listingRows"></tbody></table>
+        </div></div>
+      </div>
+
+      <!-- 订单 -->
+      <div class="view" id="v-orders">
+        <div class="vhead"><div><h2>订单管理</h2><p>全部订单 · 状态流转与管理员代办</p></div><div class="toolbar"><input class="search" placeholder="订单号 / 房源"><button class="btn" onclick="toast('已筛选')">筛选</button></div></div>
+        <div class="panel"><div class="ph"><h3>订单列表</h3><div class="toolbar"><span class="badge b-amber">待支付 3</span><span class="badge b-blue">待入住 12</span></div></div><div class="pb" style="padding:0;overflow-x:auto">
+          <table><thead><tr><th>订单号</th><th>房源</th><th>用户</th><th>入住日期</th><th>金额</th><th>状态</th><th>操作</th></tr></thead><tbody id="orderRows"></tbody></table>
+        </div></div>
+      </div>
+
+      <!-- 支付财务 -->
+      <div class="view" id="v-finance">
+        <div class="vhead"><div><h2>支付与财务</h2><p>支付流水与营收对账</p></div><button class="btn" onclick="toast('已导出流水')">导出流水</button></div>
+        <div class="kpis">
+          <div class="kpi"><div class="lbl">今日营收</div><div class="val">¥8,420</div><div class="delta">↑ 6.1%</div></div>
+          <div class="kpi"><div class="lbl">本月营收</div><div class="val">¥126,500</div><div class="delta">↑ 14.2%</div></div>
+          <div class="kpi"><div class="lbl">退款金额</div><div class="val">¥2,080</div><div class="delta warn">3 笔</div></div>
+          <div class="kpi"><div class="lbl">支付成功率</div><div class="val">96.4%</div><div class="delta">稳定</div></div>
+        </div>
+        <div class="panel"><div class="ph"><h3>支付流水</h3></div><div class="pb" style="padding:0;overflow-x:auto">
+          <table><thead><tr><th>支付单号</th><th>订单</th><th>金额</th><th>方式</th><th>状态</th><th>时间</th></tr></thead><tbody>
+            <tr><td>P20241218001</td><td>#1024</td><td>¥1,040</td><td>Mock</td><td><span class="badge b-green">已支付</span></td><td>12-18 10:22</td></tr>
+            <tr><td>P20241218002</td><td>#1025</td><td>¥880</td><td>Mock</td><td><span class="badge b-amber">待支付</span></td><td>12-18 11:05</td></tr>
+            <tr><td>P20241217008</td><td>#1019</td><td>¥1,560</td><td>Mock</td><td><span class="badge b-green">已支付</span></td><td>12-17 16:48</td></tr>
+            <tr><td>P20241217003</td><td>#1015</td><td>¥520</td><td>Mock</td><td><span class="badge b-red">已退款</span></td><td>12-17 09:12</td></tr>
+          </tbody></table>
+        </div></div>
+      </div>
+
+      <!-- 用户与权限 -->
+      <div class="view" id="v-users">
+        <div class="vhead"><div><h2>用户与权限</h2><p>三级角色 · admin / operator / viewer</p></div><button class="btn pri" onclick="toast('邀请用户（演示）')">+ 邀请成员</button></div>
+        <div class="panel"><div class="ph"><h3>团队成员</h3></div><div class="pb" style="padding:0;overflow-x:auto">
+          <table><thead><tr><th>用户</th><th>角色</th><th>状态</th><th>最近登录</th><th>操作</th></tr></thead><tbody>
+            <tr><td><b>管理员</b> · admin@qisu.cn</td><td><span class="badge b-violet">admin</span></td><td><span class="badge b-green">启用</span></td><td>今天 12:30</td><td><button class="btn sm" onclick="toast('编辑权限（演示）')">编辑</button></td></tr>
+            <tr><td><b>运营小李</b> · op@qisu.cn</td><td><span class="badge b-blue">operator</span></td><td><span class="badge b-green">启用</span></td><td>今天 11:20</td><td><button class="btn sm" onclick="toast('编辑权限（演示）')">编辑</button></td></tr>
+            <tr><td><b>观察员</b> · view@qisu.cn</td><td><span class="badge b-gray">viewer</span></td><td><span class="badge b-red">停用</span></td><td>12-10 09:00</td><td><button class="btn sm" onclick="toast('编辑权限（演示）')">编辑</button></td></tr>
+          </tbody></table>
+        </div></div>
+        <div class="panel"><div class="ph"><h3>角色权限说明</h3></div><div class="pb">
+          <div class="setting-row"><div class="l"><b>admin</b><p>全部读写 + 用户管理与设置</p></div><span class="badge b-violet">最高</span></div>
+          <div class="setting-row"><div class="l"><b>operator</b><p>订单、房源、内容与 IM 工作台可写</p></div><span class="badge b-blue">读写</span></div>
+          <div class="setting-row"><div class="l"><b>viewer</b><p>仅查看，所有写操作隐藏</p></div><span class="badge b-gray">只读</span></div>
+        </div></div>
+      </div>
+
+      <!-- IM 工作台 -->
+      <div class="view" id="v-im">
+        <div class="vhead"><div><h2>即时通讯工作台</h2><p>真人客服会话 · 实时收发</p></div><span class="badge b-amber">2 条未读</span></div>
+        <div class="panel" style="margin:0"><div class="im-wrap">
+          <div class="im-list">
+            <div class="im-item on"><div class="r"><b>旅行者小陈</b><span>刚刚</span></div><div class="p">请问有亲子房吗？</div></div>
+            <div class="im-item"><div class="r"><b>背包客阿杰</b><span>5 分钟</span></div><div class="p">洱海附近的房源还有吗</div></div>
+            <div class="im-item"><div class="r"><b>用户 8821</b><span>昨天</span></div><div class="p">谢谢，已经预订了</div></div>
+          </div>
+          <div class="im-chat">
+            <div class="im-head"><div class="avatar" style="width:28px;height:28px;font-size:11px">陈</div><b>旅行者小陈</b><span class="badge b-green">进行中</span></div>
+            <div class="im-msgs">
+              <div class="im-bub">你好，请问大理有适合带孩子的院子吗？</div>
+              <div class="im-bub me">您好！推荐「田园亲子农场」[房源4]，大理坝区，带儿童游乐区，¥460/晚。</div>
+              <div class="im-bub">太好了，宠物可以带吗？</div>
+            </div>
+            <div class="im-send"><input placeholder="输入回复…"><button class="btn pri" onclick="toast('回复已发送')">发送</button></div>
+          </div>
+        </div></div>
+      </div>
+
+      <!-- 内容与客服 -->
+      <div class="view" id="v-content">
+        <div class="vhead"><div><h2>内容与客服</h2><p>用户反馈、AI 会话与图片管理</p></div></div>
+        <div class="panel"><div class="ph"><h3>用户反馈</h3></div><div class="pb" style="padding:0;overflow-x:auto">
+          <table><thead><tr><th>用户</th><th>房源</th><th>行为</th><th>原因</th><th>时间</th></tr></thead><tbody>
+            <tr><td>traveler</td><td>洱海边白族院落</td><td><span class="badge b-green">收藏</span></td><td>—</td><td>12-18</td></tr>
+            <tr><td>guest-42</td><td>背包客青年旅舍</td><td><span class="badge b-red">不喜欢</span></td><td>太吵</td><td>12-17</td></tr>
+            <tr><td>user_9</td><td>竹林温泉小院</td><td><span class="badge b-amber">跳过</span></td><td>—</td><td>12-17</td></tr>
+          </tbody></table>
+        </div></div>
+        <div class="panel"><div class="ph"><h3>AI 客服会话</h3><span class="badge b-gray">今日 128 轮</span></div><div class="pb">
+          <div class="setting-row"><div class="l"><b>模式：真实 LLM</b><p>gpt-6.1-sol · 工具调用 2.4 次/轮均值</p></div><span class="badge b-green">在线</span></div>
+        </div></div>
+      </div>
+
+      <!-- 设置与审计 -->
+      <div class="view" id="v-settings">
+        <div class="vhead"><div><h2>设置与审计</h2><p>运行时配置与操作审计日志</p></div></div>
+        <div class="panel"><div class="ph"><h3>运行时设置</h3><span class="badge b-blue">热更新生效</span></div><div class="pb">
+          <div class="setting-row"><div class="l"><b>支付方式</b><p>Mock 收银台 · 15 分钟库存保留</p></div><span class="badge b-gray">mock</span></div>
+          <div class="setting-row"><div class="l"><b>地图 Key</b><p>腾讯地图 GL JS 已配置</p></div><div class="toggle on" onclick="this.classList.toggle('on');toast('设置已更新')"></div></div>
+          <div class="setting-row"><div class="l"><b>语义检索</b><p>离线哈希向量 · 可插拔</p></div><div class="toggle on" onclick="this.classList.toggle('on');toast('设置已更新')"></div></div>
+        </div></div>
+        <div class="panel"><div class="ph"><h3>操作审计日志</h3></div><div class="pb" style="padding:0;overflow-x:auto">
+          <table><thead><tr><th>操作者</th><th>动作</th><th>对象</th><th>IP</th><th>时间</th></tr></thead><tbody>
+            <tr><td>管理员</td><td><span class="badge b-blue">房源编辑</span></td><td>#14 竹林温泉小院</td><td>127.0.0.1</td><td>12-18 12:10</td></tr>
+            <tr><td>运营小李</td><td><span class="badge b-green">办理入住</span></td><td>订单 #1020</td><td>127.0.0.1</td><td>12-18 11:45</td></tr>
+            <tr><td>管理员</td><td><span class="badge b-violet">角色变更</span></td><td>用户 #32 → operator</td><td>127.0.0.1</td><td>12-17 18:20</td></tr>
+          </tbody></table>
+        </div></div>
+      </div>
+
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+var LIST=[
+  {id:1,t:'洱海边白族院落',loc:'大理·才村',p:520,r:4.9,stock:3,on:true},
+  {id:2,t:'苍山脚下观星小屋',loc:'大理·喜洲',p:380,r:4.7,stock:5,on:true},
+  {id:13,t:'莫干山悬崖泳池别墅',loc:'莫干山·庾村',p:1280,r:4.9,stock:1,on:true},
+  {id:14,t:'竹林温泉小院',loc:'莫干山·后坞',p:880,r:4.8,stock:0,on:false},
+  {id:9,t:'鼓浪屿海景老别墅',loc:'厦门·鼓浪屿',p:780,r:4.9,stock:2,on:true}
+];
+var ORD=[
+  {no:'#1024',t:'洱海边白族院落',u:'traveler',d:'12-20',p:'¥1,040',st:'待入住',c:'b-amber'},
+  {no:'#1025',t:'竹林温泉小院',u:'user_9',d:'12-22',p:'¥880',st:'待支付',c:'b-red'},
+  {no:'#1023',t:'鼓浪屿海景老别墅',u:'guest-42',d:'12-18',p:'¥1,560',st:'已入住',c:'b-green'},
+  {no:'#1020',t:'苍山脚下观星小屋',u:'阿杰',d:'12-15',p:'¥760',st:'已退房',c:'b-gray'}
+];
+document.getElementById('listingRows').innerHTML=LIST.map(function(l){
+  return '<tr><td>#'+l.id+'</td><td><b>'+l.t+'</b></td><td>'+l.loc+'</td><td>¥'+l.p+'</td><td>★ '+l.r+'</td><td>'+(l.stock>0?'<span class="badge b-green">'+l.stock+' 间</span>':'<span class="badge b-red">售罄</span>')+'</td><td><span class="badge '+(l.on?'b-green':'b-gray')+'">'+(l.on?'上架':'下架')+'</span></td><td><button class="btn sm" onclick="toast(\'编辑房源（演示）\')">编辑</button></td></tr>';
+}).join('');
+document.getElementById('orderRows').innerHTML=ORD.map(function(o){
+  return '<tr><td>'+o.no+'</td><td>'+o.t+'</td><td>'+o.u+'</td><td>'+o.d+'</td><td>'+o.p+'</td><td><span class="badge '+o.c+'">'+o.st+'</span></td><td><button class="btn sm" onclick="toast(\'订单详情（演示）\')">详情</button></td></tr>';
+}).join('');
+var vals=[4200,5800,5100,7300,6200,8400,9200],labels=['周一','周二','周三','周四','周五','周六','周日'];
+var max=Math.max.apply(null,vals);
+document.getElementById('trendBars').innerHTML=vals.map(function(v,i){return '<div class="b" style="height:'+(v/max*100)+'%"><span>'+labels[i]+'</span></div>';}).join('');
+
+var titles={overview:'概览',listings:'房源与库存',orders:'订单',finance:'支付与财务',users:'用户与权限',im:'即时通讯',content:'内容与客服',settings:'设置与审计'};
+function go(v){
+  document.querySelectorAll('.view').forEach(function(x){x.classList.remove('on');});
+  document.getElementById('v-'+v).classList.add('on');
+  document.querySelectorAll('#nav button').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-v')===v);});
+  document.getElementById('title').textContent=titles[v];
+}
+document.querySelectorAll('#nav button').forEach(function(b){b.onclick=function(){go(b.getAttribute('data-v'));};});
+function toast(m){var t=document.getElementById('toast');t.textContent=m;t.classList.add('show');setTimeout(function(){t.classList.remove('show');},1500);}
+</script>
+</body>
+</html>

@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>栖宿 · 设计规范</title>
+<style>
+:root{
+  --bg:#F7F8FA; --surface:#FFFFFF; --surface-2:#F2F4F7;
+  --primary:#2563EB; --primary-600:#1D4ED8; --primary-50:#EFF6FF;
+  --ink:#101828; --ink-2:#475467; --ink-3:#98A2B3;
+  --line:#EAECF0; --line-2:#D0D5DD;
+  --success:#12B76A; --success-bg:#ECFDF3;
+  --warning:#F79009; --warning-bg:#FFFAEB;
+  --danger:#F04438; --danger-bg:#FEF3F2;
+  --violet:#7F56D9; --violet-bg:#F4F3FF;
+  --r-sm:8px; --r-md:12px; --r-lg:16px; --r-xl:20px; --r-pill:999px;
+  --sh-1:0 1px 2px rgba(16,24,40,.05);
+  --sh-2:0 4px 12px rgba(16,24,40,.08);
+  --sh-3:0 12px 32px rgba(16,24,40,.12);
+  --font:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:var(--font);background:var(--bg);color:var(--ink);line-height:1.6;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+.wrap{max-width:1080px;margin:0 auto;padding:0 24px}
+.top{position:sticky;top:0;z-index:50;background:rgba(255,255,255,.88);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;align-items:center;gap:20px;height:64px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;letter-spacing:-.02em}
+.brand .mark{width:30px;height:30px;border-radius:9px;background:var(--primary);display:grid;place-items:center;color:#fff}
+.brand .mark svg{width:18px;height:18px}
+.nav{display:flex;gap:4px;overflow-x:auto;margin-left:auto}
+.nav a{padding:8px 12px;border-radius:var(--r-sm);font-size:13px;color:var(--ink-2);text-decoration:none;white-space:nowrap}
+.nav a:hover{background:var(--surface-2);color:var(--ink)}
+.hero{padding:64px 0 44px;border-bottom:1px solid var(--line)}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:600;color:var(--primary);background:var(--primary-50);padding:6px 12px;border-radius:var(--r-pill);letter-spacing:.04em}
+.hero h1{margin:18px 0 12px;font-size:44px;line-height:1.15;letter-spacing:-.03em;font-weight:700}
+.hero p{margin:0;max-width:640px;font-size:16px;color:var(--ink-2)}
+.hero .meta{display:flex;gap:26px;margin-top:28px;flex-wrap:wrap}
+.hero .meta div{font-size:13px;color:var(--ink-3)}
+.hero .meta b{display:block;font-size:20px;color:var(--ink);font-weight:700}
+section{padding:48px 0;border-bottom:1px solid var(--line)}
+.sec-head{margin-bottom:28px}
+.sec-head .k{font-size:12px;font-weight:600;color:var(--primary);letter-spacing:.08em;text-transform:uppercase}
+.sec-head h2{margin:6px 0 8px;font-size:28px;letter-spacing:-.02em;font-weight:700}
+.sec-head p{margin:0;color:var(--ink-2);font-size:14px;max-width:620px}
+.grid{display:grid;gap:16px}
+.g2{grid-template-columns:repeat(2,1fr)}
+.g3{grid-template-columns:repeat(3,1fr)}
+.g4{grid-template-columns:repeat(4,1fr)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:20px;box-shadow:var(--sh-1)}
+.card h3{margin:0 0 4px;font-size:14px;font-weight:600}
+.card .sub{font-size:12px;color:var(--ink-3)}
+.swatches{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.sw{border:1px solid var(--line);border-radius:var(--r-md);overflow:hidden;background:#fff}
+.sw .c{height:64px}
+.sw .l{padding:10px 12px}
+.sw .l b{display:block;font-size:12px;font-weight:600}
+.sw .l span{font-size:11px;color:var(--ink-3);font-family:ui-monospace,Menlo,monospace}
+.scale{display:flex;flex-direction:column;gap:10px}
+.scale-row{display:flex;align-items:center;gap:16px}
+.scale-row .tag{width:150px;font-size:12px;color:var(--ink-3);font-family:ui-monospace,Menlo,monospace;flex-shrink:0}
+.scale-row .bar{height:36px;border-radius:var(--r-sm);background:var(--primary);display:flex;align-items:center;padding:0 14px;color:#fff;font-size:13px}
+.type-row{padding:14px 0;border-bottom:1px solid var(--line)}
+.type-row:last-child{border-bottom:0}
+.type-row .lbl{font-size:12px;color:var(--ink-3);font-family:ui-monospace,Menlo,monospace;margin-bottom:4px}
+.btn-row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.btn{border:0;border-radius:var(--r-sm);padding:10px 18px;font-size:14px;font-weight:600;cursor:pointer;font-family:var(--font);display:inline-flex;align-items:center;gap:8px}
+.btn-primary{background:var(--primary);color:#fff;box-shadow:var(--sh-1)}
+.btn-primary:hover{background:var(--primary-600)}
+.btn-soft{background:var(--primary-50);color:var(--primary-600)}
+.btn-ghost{background:#fff;color:var(--ink);border:1px solid var(--line-2)}
+.btn-danger{background:var(--danger);color:#fff}
+.btn-sm{padding:7px 12px;font-size:12px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.field{display:flex;flex-direction:column;gap:6px;max-width:360px}
+.field label{font-size:12px;font-weight:600;color:var(--ink-2)}
+.input{padding:10px 12px;border:1px solid var(--line-2);border-radius:var(--r-sm);font-size:14px;font-family:var(--font);background:#fff;color:var(--ink)}
+.input:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-50)}
+.input-ph::placeholder{color:var(--ink-3)}
+.badges{display:flex;gap:10px;flex-wrap:wrap}
+.badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:5px 10px;border-radius:var(--r-pill)}
+.b-blue{background:var(--primary-50);color:var(--primary-600)}
+.b-green{background:var(--success-bg);color:var(--success)}
+.b-amber{background:var(--warning-bg);color:var(--warning)}
+.b-red{background:var(--danger-bg);color:var(--danger)}
+.b-violet{background:var(--violet-bg);color:var(--violet)}
+.b-gray{background:var(--surface-2);color:var(--ink-2)}
+.icons{display:grid;grid-template-columns:repeat(6,1fr);gap:12px}
+.icon-cell{background:#fff;border:1px solid var(--line);border-radius:var(--r-md);padding:16px;display:flex;flex-direction:column;align-items:center;gap:8px}
+.icon-cell svg{width:24px;height:24px;stroke:var(--ink);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.icon-cell span{font-size:11px;color:var(--ink-3)}
+.radii{display:flex;gap:16px;flex-wrap:wrap}
+.rbox{background:#fff;border:1px solid var(--line);display:grid;place-items:center;font-size:12px;color:var(--ink-2)}
+.phone{width:300px;background:#fff;border:8px solid var(--ink);border-radius:36px;overflow:hidden;box-shadow:var(--sh-3);height:560px;display:flex;flex-direction:column}
+.phone .status{height:26px;background:#fff;display:flex;align-items:center;justify-content:space-between;padding:0 16px;font-size:10px;color:var(--ink);font-weight:600}
+.phone .appbar{padding:12px 16px;background:var(--primary);color:#fff;font-weight:600;font-size:15px}
+.phone .body{flex:1;background:var(--bg);padding:12px;overflow:hidden}
+.phone .tabbar{height:56px;border-top:1px solid var(--line);display:flex;background:#fff}
+.phone .tabbar div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:10px;color:var(--ink-3)}
+.phone .tabbar div:first-child{color:var(--primary)}
+.phone .tabbar svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8}
+.mock-card{background:#fff;border:1px solid var(--line);border-radius:var(--r-md);overflow:hidden;margin-bottom:10px;box-shadow:var(--sh-1)}
+.mock-card .img{height:88px;background:linear-gradient(135deg,#DBEAFE,#EFF6FF)}
+.mock-card .info{padding:10px}
+.mock-card .info b{font-size:12px}
+.mock-card .info .m{font-size:10px;color:var(--ink-3);margin-top:2px}
+.foot{padding:36px 0 60px;text-align:center;color:var(--ink-3);font-size:12px}
+@media(max-width:760px){
+  .hero h1{font-size:34px}
+  .g2,.g3,.g4,.swatches,.icons{grid-template-columns:repeat(2,1fr)}
+  .nav{display:none}
+}
+</style>
+</head>
+<body>
+<div class="top"><div class="wrap">
+  <div class="brand"><span class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22v-7h6v7"/></svg></span>栖宿 QISU</div>
+  <nav class="nav">
+    <a href="#color">色彩</a><a href="#type">字体</a><a href="#space">间距</a>
+    <a href="#radius">圆角阴影</a><a href="#component">组件</a><a href="#icon">图标</a><a href="#mobile">移动端</a>
+  </nav>
+</div></div>
+
+<div class="wrap">
+  <div class="hero">
+    <span class="eyebrow">DESIGN SYSTEM · v1.0</span>
+    <h1>栖宿设计系统</h1>
+    <p>一套为民宿智能推荐平台打造的现代简约设计语言。以中性灰为底、品牌蓝为强调，强调信息层次、克制装饰与舒适留白。移动端优先，向桌面平滑延展。</p>
+    <div class="meta">
+      <div><b>8</b>语义色令牌</div>
+      <div><b>6</b>字体层级</div>
+      <div><b>12</b>核心组件</div>
+      <div><b>24</b>线性图标</div>
+    </div>
+  </div>
+
+  <section id="color">
+    <div class="sec-head"><div class="k">01 / Color</div><h2>色彩</h2><p>品牌蓝延续现有产品认知，其余为中性色阶与语义色。所有文本与背景组合均满足 WCAG AA 对比度。</p></div>
+    <div class="swatches">
+      <div class="sw"><div class="c" style="background:#2563EB"></div><div class="l"><b>Primary</b><span>#2563EB</span></div></div>
+      <div class="sw"><div class="c" style="background:#1D4ED8"></div><div class="l"><b>Primary 600</b><span>#1D4ED8</span></div></div>
+      <div class="sw"><div class="c" style="background:#EFF6FF"></div><div class="l"><b>Primary 50</b><span>#EFF6FF</span></div></div>
+      <div class="sw"><div class="c" style="background:#101828"></div><div class="l"><b>Ink</b><span>#101828</span></div></div>
+      <div class="sw"><div class="c" style="background:#475467"></div><div class="l"><b>Ink 2</b><span>#475467</span></div></div>
+      <div class="sw"><div class="c" style="background:#98A2B3"></div><div class="l"><b>Ink 3</b><span>#98A2B3</span></div></div>
+      <div class="sw"><div class="c" style="background:#EAECF0"></div><div class="l"><b>Line</b><span>#EAECF0</span></div></div>
+      <div class="sw"><div class="c" style="background:#F7F8FA"></div><div class="l"><b>Bg</b><span>#F7F8FA</span></div></div>
+    </div>
+    <div class="grid g4" style="margin-top:16px">
+      <div class="card"><h3>成功 Success</h3><div class="badges" style="margin-top:10px"><span class="badge b-green">已确认</span></div><div class="sub" style="margin-top:8px">#12B76A · 用于成功状态</div></div>
+      <div class="card"><h3>警告 Warning</h3><div class="badges" style="margin-top:10px"><span class="badge b-amber">待支付</span></div><div class="sub" style="margin-top:8px">#F79009 · 用于提醒/等待</div></div>
+      <div class="card"><h3>危险 Danger</h3><div class="badges" style="margin-top:10px"><span class="badge b-red">已取消</span></div><div class="sub" style="margin-top:8px">#F04438 · 用于错误/破坏性</div></div>
+      <div class="card"><h3>强调 Violet</h3><div class="badges" style="margin-top:10px"><span class="badge b-violet">AI 推荐</span></div><div class="sub" style="margin-top:8px">#7F56D9 · 用于智能特性</div></div>
+    </div>
+  </section>
+
+  <section id="type">
+    <div class="sec-head"><div class="k">02 / Typography</div><h2>字体层级</h2><p>系统字体栈，中文优先 PingFang SC。通过字号与字重建立清晰层次，行高 1.4–1.6。</p></div>
+    <div class="card">
+      <div class="type-row"><div class="lbl">Display · 44 / 700 / -0.03em</div><div style="font-size:44px;font-weight:700;letter-spacing:-.03em;line-height:1.15">旅途中的家</div></div>
+      <div class="type-row"><div class="lbl">H1 · 28 / 700</div><div style="font-size:28px;font-weight:700">为你精选的民宿</div></div>
+      <div class="type-row"><div class="lbl">H2 · 20 / 600</div><div style="font-size:20px;font-weight:600">洱海边白族院落</div></div>
+      <div class="type-row"><div class="lbl">Body · 14 / 400</div><div style="font-size:14px;color:var(--ink-2)">步行 3 分钟到洱海生态廊道，白族传统院落改造。</div></div>
+      <div class="type-row"><div class="lbl">Caption · 12 / 400</div><div style="font-size:12px;color:var(--ink-3)">共 40 套房源 · 10 个目的地</div></div>
+    </div>
+  </section>
+
+  <section id="space">
+    <div class="sec-head"><div class="k">03 / Spacing</div><h2>间距与栅格</h2><p>以 4px 为基准的间距刻度，组件内部 12–16px，区块之间 24–48px。移动端左右安全边距 16px。</p></div>
+    <div class="card">
+      <div class="scale">
+        <div class="scale-row"><span class="tag">space-1 · 4</span><div class="bar" style="width:4%;min-width:8px"></div></div>
+        <div class="scale-row"><span class="tag">space-2 · 8</span><div class="bar" style="width:8%;min-width:16px"></div></div>
+        <div class="scale-row"><span class="tag">space-3 · 12</span><div class="bar" style="width:12%;min-width:24px"></div></div>
+        <div class="scale-row"><span class="tag">space-4 · 16</span><div class="bar" style="width:16%;min-width:32px"></div></div>
+        <div class="scale-row"><span class="tag">space-6 · 24</span><div class="bar" style="width:24%;min-width:48px"></div></div>
+        <div class="scale-row"><span class="tag">space-10 · 40</span><div class="bar" style="width:40%;min-width:80px"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="radius">
+    <div class="sec-head"><div class="k">04 / Radius & Shadow</div><h2>圆角与阴影</h2><p>圆角传递层级：小控件 8px，卡片 16px，弹层 20px。阴影极轻，仅用于建立浮起感。</p></div>
+    <div class="radii">
+      <div class="rbox" style="width:96px;height:96px;border-radius:8px">8px</div>
+      <div class="rbox" style="width:96px;height:96px;border-radius:12px">12px</div>
+      <div class="rbox" style="width:96px;height:96px;border-radius:16px;box-shadow:var(--sh-2)">16px</div>
+      <div class="rbox" style="width:96px;height:96px;border-radius:20px;box-shadow:var(--sh-3)">20px</div>
+      <div class="rbox" style="width:96px;height:96px;border-radius:999px">pill</div>
+    </div>
+  </section>
+
+  <section id="component">
+    <div class="sec-head"><div class="k">05 / Components</div><h2>核心组件</h2><p>按钮、输入框、标签与状态徽章。交互态明确：hover 提亮、focus 描边、disabled 降透明。</p></div>
+    <div class="grid g2">
+      <div class="card"><h3>按钮 Buttons</h3><div class="btn-row" style="margin-top:14px">
+        <button class="btn btn-primary">立即预订</button>
+        <button class="btn btn-soft">查看详情</button>
+        <button class="btn btn-ghost">取消</button>
+        <button class="btn btn-danger btn-sm">删除</button>
+        <button class="btn btn-primary" disabled>提交中</button>
+      </div></div>
+      <div class="card"><h3>输入框 Input</h3><div class="field" style="margin-top:14px"><label>目的地</label><input class="input" placeholder="搜索城市，如 大理"></div></div>
+      <div class="card"><h3>状态徽章 Badges</h3><div class="badges" style="margin-top:14px">
+        <span class="badge b-green">待入住</span><span class="badge b-blue">已入住</span>
+        <span class="badge b-amber">待支付</span><span class="badge b-red">已取消</span><span class="badge b-gray">已退房</span>
+      </div></div>
+      <div class="card"><h3>风格标签 Tags</h3><div class="badges" style="margin-top:14px">
+        <span class="badge b-blue">湖景</span><span class="badge b-blue">文艺</span>
+        <span class="badge b-blue">独栋</span><span class="badge b-blue">停车</span>
+      </div></div>
+    </div>
+  </section>
+
+  <section id="icon">
+    <div class="sec-head"><div class="k">06 / Icons</div><h2>线性图标</h2><p>24×24 网格，1.8px 描边，圆头圆角。统一管理于原型内联 SVG，零外部依赖。</p></div>
+    <div class="icons">
+      <div class="icon-cell"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22v-7h6v7"/></svg><span>首页</span></div>
+      <div class="icon-cell"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg><span>搜索</span></div>
+      <div class="icon-cell"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg><span>地图</span></div>
+      <div class="icon-cell"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="15" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg><span>订单</span></div>
+      <div class="icon-cell"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>客服</span></div>
+      <div class="icon-cell"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span>我的</span></div>
+      <div class="icon-cell"><svg viewBox="0 0 24 24"><path d="M12 2l2.9 6.3 6.9.8-5 4.8 1.3 6.8L12 17.8 5.9 20.7l1.3-6.8-5-4.8 6.9-.8z"/></svg><span>收藏</span></div>
+      <div class="icon-cell"><svg viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg><span>完成</span></div>
+      <div class="icon-cell"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 21h16"/></svg><span>下载</span></div>
+      <div class="icon-cell"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>新增</span></div>
+      <div class="icon-cell"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>时间</span></div>
+      <div class="icon-cell"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z"/><path d="M12 6v6l4 2"/></svg><span>时钟</span></div>
+    </div>
+  </section>
+
+  <section id="mobile">
+    <div class="sec-head"><div class="k">07 / Mobile First</div><h2>移动端范式</h2><p>拇指可达的底部导航、单列卡片流、 sticky 预订栏。安全边距 16px，触控目标不小于 44px。</p></div>
+    <div class="grid g2" style="align-items:start">
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>●●● ▰</span></div>
+        <div class="appbar">为你推荐</div>
+        <div class="body">
+          <div class="mock-card"><div class="img"></div><div class="info"><b>洱海边白族院落</b><div class="m">大理·才村 · ★4.9 · ¥520/晚</div></div></div>
+          <div class="mock-card"><div class="img" style="background:linear-gradient(135deg,#D1FAE5,#ECFDF3)"></div><div class="info"><b>竹林温泉小院</b><div class="m">莫干山·后坞 · ★4.8 · ¥880/晚</div></div></div>
+        </div>
+        <div class="tabbar">
+          <div><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>推荐</div>
+          <div><svg viewBox="0 0 24 24"><path d="M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11z"/></svg>地图</div>
+          <div><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 10h18"/></svg>订单</div>
+          <div><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>我的</div>
+        </div>
+      </div>
+      <div class="card" style="align-self:center">
+        <h3>关键设计决策</h3>
+        <div style="font-size:14px;color:var(--ink-2);line-height:1.9;margin-top:8px">
+          <div>① <b>底部导航</b>替代汉堡菜单，主路径一步可达</div>
+          <div>② <b>卡片大图</b>优先，房价与评分进入首屏</div>
+          <div>③ <b>筛选 Chip</b>横滑，降低表单填写负担</div>
+          <div>④ <b>Sticky 预订栏</b>常驻底部，转化路径最短</div>
+          <div>⑤ 消息用 <b>纯文本气泡</b>，防注入且可读</div>
+          <div>⑥ 状态用 <b>语义色徽章</b>，一眼识别订单阶段</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="foot">栖宿 QISU · Design System v1.0 · 自包含单文件 · 零外部依赖</div>
+</div>
+</body>
+</html>

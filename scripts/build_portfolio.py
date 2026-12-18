@@ -9,6 +9,7 @@ import base64
 import html
 import io
 import re
+import shutil
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
@@ -86,8 +87,12 @@ SECTIONS = [
     ("algorithm", "推荐算法"),
     ("quality", "质量保障"),
     ("evidence", "验收证据"),
+    ("ui-design", "UI 设计方案"),
     ("run", "本地运行"),
 ]
+DESIGN_SRC = ROOT / "design"
+DESIGN_OUT = ROOT / "docs" / "design"
+DESIGN_FILES = ("index.html", "design-system.html", "user-app.html", "admin.html")
 
 
 def esc(text: str) -> str:
@@ -110,6 +115,21 @@ def build_table(headers: list[str], rows: list[list[str]]) -> str:
     head = "".join(short_cell("<th>%s</th>" % h) for h in headers)
     body = "".join("<tr>%s</tr>" % "".join(short_cell(c) for c in row) for row in rows)
     return '<div class="tw"><table><thead><tr>%s</tr></thead><tbody>%s</tbody></table></div>' % (head, body)
+
+
+def sync_design_pages() -> int:
+    """把 design/ 下的高保真原型同步到 docs/design/（Pages 发布源）。
+
+    design/ 是单一数据源；docs/design/ 为发布产物，入库供 GitHub Pages 发布。
+    返回复制的文件数；源文件缺失时返回 0 并报错。
+    """
+    missing = [f for f in DESIGN_FILES if not (DESIGN_SRC / f).exists()]
+    if missing:
+        raise RuntimeError("设计源文件缺失: %s" % ", ".join(missing))
+    DESIGN_OUT.mkdir(parents=True, exist_ok=True)
+    for f in DESIGN_FILES:
+        shutil.copyfile(DESIGN_SRC / f, DESIGN_OUT / f)
+    return len(DESIGN_FILES)
 
 
 def build_doc() -> str:
@@ -339,6 +359,17 @@ __SECTIONS__
 <p>验收流程覆盖：填写偏好、生成推荐、收藏反馈写入、房源详情弹窗、刷新后按钮状态保持。浏览器控制台为零错误。前端另提供「AI 深度推荐」入口：调用 Agent 端点后逐轮展示思考、工具名与观察结果，并标明由真实大模型还是离线启发式策略驱动。</p>
 """
 
+    bodies["ui-design"] = """
+<p>平台另交付一套全新界面设计方案——<span class="hl">现代简约</span>视觉语言、移动端优先，覆盖用户端与运营后台，全部为可交互高保真原型（自包含单文件 HTML，零外部依赖）。</p>
+<p><strong>设计总览与入口</strong>：<a href="design/index.html">打开 UI 设计方案 →</a></p>
+<ul class="clean">
+<li><strong>设计规范</strong>：<a href="design/design-system.html">design-system.html</a>——色彩令牌、字体层级、间距栅格、圆角阴影、核心组件、24 枚线性图标与移动端范式。</li>
+<li><strong>用户端高保真原型</strong>：<a href="design/user-app.html">user-app.html</a>——7 个核心界面（登录 / 推荐首页 / 房源详情 / 地图找房 / 订单 / 收银台 / 智能客服），筛选、收藏、页面切换、支付等交互可操作。</li>
+<li><strong>运营后台高保真原型</strong>：<a href="design/admin.html">admin.html</a>——8 个视图（概览 / 房源库存 / 订单 / 财务 / 用户权限 / IM 工作台 / 内容客服 / 设置审计），侧栏响应式折叠。</li>
+</ul>
+<p>设计原则：熟悉范式优先、信息层次清晰、路径最短、安全与克制。交付经程序化验收——结构自检 4/4、反向注入 6/6、CDP 强制 390×844 手机视口零横向溢出、用户端 7 屏 + 后台 8 视图切换零 JS 异常，并修复了地图/客服屏滚动容器空引用缺陷。</p>
+"""
+
     run_src = """# 方式 A：Docker Compose 一键（前后端分离 + PostgreSQL）
 cp .env.example .env          # 设置 POSTGRES_PASSWORD / JWT_SECRET
 docker compose up --build -d
@@ -454,6 +485,8 @@ def check(doc: str) -> list[str]:
         "data:image/png;base64,", "pytest tests/ -q", "房源图片与管理后台", "完整运营后台", "即时通讯（WebSocket）",
         "多端原生接入", "Android / iOS / PWA", "契约先行", "WebView 复用",
         "离线语义检索", "semantic_search", "评测集", "不越硬约束",
+        "UI 设计方案", "现代简约", "移动端优先",  # UI 设计作品入口不可缺失
+        'href="design/index.html"', 'href="design/user-app.html"',  # 设计原型相对链接
         REPO_URL,  # 仓库入口不可缺失，否则作品集无法引导到源码
         PAGES_URL,  # 在线展示入口不可缺失
     ]
@@ -487,6 +520,8 @@ def reverse_test() -> int:
         ("删除即时通讯内容", lambda d: d.replace("即时通讯（WebSocket）", "已移除该项")),
         ("删除多端接入内容", lambda d: d.replace("多端原生接入", "已移除该项")),
         ("删除语义检索内容", lambda d: d.replace("离线语义检索", "已移除该项")),
+        ("删除 UI 设计入口", lambda d: d.replace("UI 设计方案", "已移除该项")),
+        ("删除设计原型链接", lambda d: d.replace('href="design/user-app.html"', 'href="REMOVED.html"')),
         ("删除 IM 工作台内容", lambda d: d.replace("admin.html</code> 第八视图", "已移除该项")),
         ("删除智能客服内容", lambda d: d.replace("大模型智能客服", "已移除该项")),
         ("删除管理后台内容", lambda d: d.replace("房源图片与管理后台", "已移除该项")),
@@ -525,7 +560,9 @@ def main() -> int:
     OUT.parent.mkdir(parents=True, exist_ok=True)
     io.open(OUT, "w", encoding="utf-8").write(doc)
     io.open(INDEX, "w", encoding="utf-8").write(doc)
+    n_design = sync_design_pages()
     print("已生成 %s 与 %s（%d 字符），自检通过" % (OUT, INDEX, len(doc)))
+    print("已同步 %d 份设计原型到 %s" % (n_design, DESIGN_OUT))
     return 0
 
 

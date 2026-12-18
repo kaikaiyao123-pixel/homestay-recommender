@@ -1423,6 +1423,12 @@
           },
           "preference": {
             "$ref": "#/components/schemas/UserPreference"
+          },
+          "semantic": {
+            "default": false,
+            "description": "是否启用离线语义排序（默认关闭，行为不变）",
+            "title": "Semantic",
+            "type": "boolean"
           }
         },
         "required": [

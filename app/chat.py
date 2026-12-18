@@ -17,6 +17,7 @@ from pydantic import BaseModel
 from app.agent import (
     HeuristicChatModel,
     _tool_get_user_feedback,
+    _tool_semantic_search,
     _tool_search_listings,
 )
 from app.database import count_bookings, get_all_available_rooms, load_feedback
@@ -38,6 +39,7 @@ CHAT_SYSTEM_PROMPT = """你是民宿预订平台的客服助手，语气友好�
 - get_user_feedback：参数 {}，返回当前用户历史反馈。
 - recommend：参数 {"destination":str,"tags":list,"budget_min":int,"budget_max":int,"guests":int,"limit":int}，返回按偏好排序的推荐与理由。
 - get_bookings_count：参数 {"listing_id":int}，返回某房源已被预订的间数。
+- semantic_search：参数 {"query":str,"limit":int}，按自然语言描述（如"安静能看星星的院子"）语义检索房源，返回命中片段与相似度。
 
 回答策略：
 - 用户问房源/价格/余量/推荐时，先调用对应工具拿到真实数据，再基于数据作答。
@@ -195,6 +197,7 @@ def run_chat(
         "get_user_feedback": lambda **kw: _tool_get_user_feedback(ctx, **kw),
         "recommend": lambda **kw: _tool_recommend(ctx, **kw),
         "get_bookings_count": lambda **kw: _tool_bookings_count(ctx, **kw),
+        "semantic_search": lambda **kw: _tool_semantic_search(_agent_ctx(ctx), **kw),
     }
 
     # _tool_search_listings 需要 agent.AgentContext，适应一下接口

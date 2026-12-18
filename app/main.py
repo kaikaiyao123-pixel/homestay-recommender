@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field, model_validator
 from app import auth, images, im
 from app.agent import AgentRecommendation, run_agent
 from app.chat import ChatResponse, run_chat
+from app.semantic import SemanticRanker
 from app.database import (
     MAX_NIGHTS,
     PAYMENT_STATUSES,
@@ -152,6 +153,7 @@ class RecommendRequest(BaseModel):
     preference: UserPreference
     limit: int = Field(default=10, ge=1, le=40)
     client_id: str = Field(default="anonymous", description="游客标识，登录后由 token 决定")
+    semantic: bool = Field(default=False, description="是否启用离线语义排序（默认关闭，行为不变）")
 
 
 class RegisterRequest(BaseModel):
@@ -1031,11 +1033,14 @@ def post_recommend(request: Request, payload: RecommendRequest):
     不带 token 时回退游客标识，保持向后兼容。
     """
     client_id = resolve_client_id(request, payload.client_id)
+    listings = load_listings()
+    ranker = SemanticRanker().fit(listings) if payload.semantic else None
     results = recommend(
         pref=payload.preference,
-        listings=load_listings(),
+        listings=listings,
         limit=payload.limit,
         feedback=load_feedback(client_id),
+        ranker=ranker,
     )
     return _recommendations_with_rooms(results)
 

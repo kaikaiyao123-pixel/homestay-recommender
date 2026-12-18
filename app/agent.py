@@ -24,12 +24,14 @@ from app.item_cf import ItemCFRanker
 from app.llm import ChatModel, LLMReply, OpenAIChatModel, extract_json
 from app.models import Feedback, Listing, UserPreference
 from app.recommender import Recommendation, recommend, score_listing
+from app.semantic import semantic_search
 
 SYSTEM_PROMPT = """你是民宿推荐助手。你可以调用工具查询房源与用户反馈，最后给出排序。
 每一轮只输出一个 JSON 对象，不要输出多余文字。可用工具：
 - search_listings：参数 {"destination":str,"tags":list,"budget_min":int,"budget_max":int,"guests":int,"limit":int}，返回候选房源及规则分。
 - get_user_feedback：参数 {}，返回当前用户历史反馈。
 - rerank_with_itemcf：参数 {"listing_ids":[int],"limit":int}，用协同过滤分数重排候选。
+- semantic_search：参数 {"query":str,"limit":int}，用离线语义向量按自然语言描述检索房源，返回标题/位置/标签/命中片段/相似度。
 需要调用工具时输出：{"thought":"说明理由", "tool":"工具名", "args":{...}}
 信息足够时输出：{"thought":"说明理由", "final":{"ranking":[房源id, ...], "summary":"一句话总结"}}
 ranking 中的房源 id 必须来自工具观察结果，不要编造。最多 3 轮。"""
@@ -157,6 +159,19 @@ def _tool_rerank_with_itemcf(
         )
     rows.sort(key=lambda row: row["item_cf_score"], reverse=True)
     return {"count": len(rows), "ranked": rows[:limit]}
+
+
+def _tool_semantic_search(ctx: AgentContext, **kwargs) -> dict:
+    """自然语言语义检索：离线哈希向量 Top-K，id 只来自真实房源。"""
+    query = kwargs.get("query")
+    if not isinstance(query, str) or not query.strip():
+        return {"count": 0, "items": []}
+    limit = kwargs.get("limit", 5)
+    if not isinstance(limit, int) or isinstance(limit, bool):
+        limit = 5
+    limit = max(1, min(limit, 20))
+    rows = semantic_search(query, ctx.listings, limit)
+    return {"count": len(rows), "items": rows}
 
 
 class HeuristicChatModel:
@@ -287,6 +302,7 @@ def run_agent(
         "rerank_with_itemcf": lambda **kwargs: _tool_rerank_with_itemcf(
             ctx, all_feedback=all_feedback, **kwargs
         ),
+        "semantic_search": lambda **kwargs: _tool_semantic_search(ctx, **kwargs),
     }
 
     state: dict = {

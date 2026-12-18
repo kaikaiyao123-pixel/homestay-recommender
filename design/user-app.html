@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>栖宿 · 用户端高保真原型</title>
+<style>
+:root{
+  --bg:#F7F8FA; --surface:#FFFFFF; --surface-2:#F2F4F7;
+  --primary:#2563EB; --primary-600:#1D4ED8; --primary-50:#EFF6FF;
+  --ink:#101828; --ink-2:#475467; --ink-3:#98A2B3;
+  --line:#EAECF0; --line-2:#D0D5DD;
+  --success:#12B76A; --success-bg:#ECFDF3; --warning:#F79009; --warning-bg:#FFFAEB;
+  --danger:#F04438; --danger-bg:#FEF3F2; --violet:#7F56D9; --violet-bg:#F4F3FF;
+  --r-sm:8px; --r-md:12px; --r-lg:16px; --r-pill:999px;
+  --sh-1:0 1px 2px rgba(16,24,40,.05); --sh-2:0 4px 12px rgba(16,24,40,.08);
+  --font:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font-family:var(--font);background:var(--bg);color:var(--ink);line-height:1.5;-webkit-font-smoothing:antialiased}
+.stage{display:flex;gap:40px;max-width:1120px;margin:0 auto;padding:40px 24px;align-items:flex-start}
+.side{width:260px;flex-shrink:0;position:sticky;top:40px}
+.side h1{font-size:22px;letter-spacing:-.02em;margin:0 0 4px}
+.side .sub{font-size:12px;color:var(--ink-3);margin-bottom:22px}
+.side .grp{font-size:11px;color:var(--ink-3);font-weight:600;letter-spacing:.06em;margin:18px 0 8px}
+.slist{display:flex;flex-direction:column;gap:4px}
+.slist button{display:flex;align-items:center;gap:10px;text-align:left;border:0;background:transparent;padding:10px 12px;border-radius:var(--r-sm);font-size:13px;color:var(--ink-2);cursor:pointer;font-family:var(--font);width:100%}
+.slist button:hover{background:var(--surface-2)}
+.slist button.on{background:var(--primary-50);color:var(--primary-600);font-weight:600}
+.slist button .n{width:22px;height:22px;border-radius:6px;background:var(--surface-2);display:grid;place-items:center;font-size:10px;color:var(--ink-3);flex-shrink:0}
+.slist button.on .n{background:var(--primary);color:#fff}
+.side .note{margin-top:24px;font-size:11px;color:var(--ink-3);line-height:1.7;border-top:1px solid var(--line);padding-top:16px}
+.device-wrap{display:flex;flex-direction:column;align-items:center;gap:12px}
+.device{width:390px;height:800px;background:#fff;border:10px solid #101828;border-radius:44px;box-shadow:0 24px 60px rgba(16,24,40,.18);overflow:hidden;display:flex;flex-direction:column;position:relative}
+.screen{display:none;flex:1;flex-direction:column;min-height:0;overflow:hidden}
+.screen.on{display:flex}
+.status{height:32px;flex-shrink:0;display:flex;align-items:center;justify-content:space-between;padding:0 22px;font-size:11px;font-weight:600;color:var(--ink);background:#fff}
+.status .notch{position:absolute;top:0;left:50%;transform:translateX(-50%);width:110px;height:22px;background:#101828;border-radius:0 0 16px 16px}
+.appbar{flex-shrink:0;padding:12px 18px;display:flex;align-items:center;gap:12px;background:#fff;border-bottom:1px solid var(--line)}
+.appbar.blue{background:var(--primary);color:#fff;border-bottom:0}
+.appbar h2{font-size:16px;margin:0;font-weight:600;flex:1}
+.appbar .ico{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.body{flex:1;overflow-y:auto;background:var(--bg)}
+.body::-webkit-scrollbar{width:0}
+.tabbar{height:62px;flex-shrink:0;border-top:1px solid var(--line);display:flex;background:#fff;padding-bottom:4px}
+.tabbar .tab{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:10px;color:var(--ink-3);cursor:pointer;border:0;background:none;font-family:var(--font)}
+.tabbar .tab.on{color:var(--primary)}
+.tabbar svg{width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.pad{padding:16px}
+.searchbar{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--line);border-radius:var(--r-pill);padding:11px 16px;box-shadow:var(--sh-1)}
+.searchbar svg{width:18px;height:18px;stroke:var(--ink-3);fill:none;stroke-width:2}
+.searchbar span{color:var(--ink-3);font-size:13px}
+.hero-mini{padding:18px 16px 6px}
+.hero-mini h3{font-size:20px;margin:0 0 2px;letter-spacing:-.02em}
+.hero-mini p{margin:0;font-size:12px;color:var(--ink-3)}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:4px 0 10px}
+.chips::-webkit-scrollbar{height:0}
+.chip{flex-shrink:0;padding:7px 14px;border-radius:var(--r-pill);background:#fff;border:1px solid var(--line-2);font-size:12px;color:var(--ink-2);cursor:pointer;white-space:nowrap}
+.chip.on{background:var(--primary);color:#fff;border-color:var(--primary)}
+.lcard{background:#fff;border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden;margin-bottom:14px;box-shadow:var(--sh-1);cursor:pointer}
+.lcard .cover{height:150px;position:relative;overflow:hidden}
+.lcard .cover svg{width:100%;height:100%;display:block}
+.lcard .fav{position:absolute;top:10px;right:10px;width:32px;height:32px;border-radius:50%;background:rgba(255,255,255,.9);display:grid;place-items:center;cursor:pointer;border:0}
+.lcard .fav svg{width:17px;height:17px;stroke:var(--ink-2);fill:none;stroke-width:2}
+.lcard .fav.on svg{fill:var(--danger);stroke:var(--danger)}
+.lcard .info{padding:12px 14px 14px}
+.lcard .row1{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.lcard .ttl{font-size:15px;font-weight:600;letter-spacing:-.01em}
+.lcard .rate{font-size:12px;color:var(--warning);font-weight:600;white-space:nowrap}
+.lcard .loc{font-size:12px;color:var(--ink-3);margin:3px 0 8px}
+.lcard .tags{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:9px}
+.lcard .tags span{font-size:10px;background:var(--surface-2);color:var(--ink-2);padding:3px 8px;border-radius:var(--r-pill)}
+.lcard .price{font-size:17px;color:var(--primary);font-weight:700}
+.lcard .price small{font-size:11px;color:var(--ink-3);font-weight:400}
+.reason{background:var(--violet-bg);color:var(--violet);font-size:11px;padding:6px 10px;border-radius:var(--r-sm);margin-top:8px;display:flex;align-items:center;gap:6px}
+.reason b{flex-shrink:0}
+.sec-title{font-size:14px;font-weight:600;margin:6px 0 12px;display:flex;align-items:center;justify-content:space-between}
+.sec-title .more{font-size:12px;color:var(--primary);font-weight:400}
+.gallery{height:230px;background:#DBEAFE;position:relative}
+.gallery svg{width:100%;height:100%}
+.gallery .count{position:absolute;bottom:12px;right:14px;background:rgba(16,24,40,.6);color:#fff;font-size:11px;padding:4px 10px;border-radius:var(--r-pill)}
+.dhead{padding:16px;background:#fff}
+.dhead h1{font-size:20px;margin:0 0 6px;letter-spacing:-.02em}
+.dhead .meta{display:flex;gap:12px;font-size:12px;color:var(--ink-2)}
+.dhead .meta b{color:var(--warning)}
+.dhead .price{font-size:22px;color:var(--primary);font-weight:700;margin-top:10px}
+.dhead .price small{font-size:12px;color:var(--ink-3);font-weight:400}
+.block{background:#fff;margin-top:10px;padding:16px}
+.block h3{font-size:14px;margin:0 0 12px}
+.amen{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;text-align:center}
+.amen div{font-size:11px;color:var(--ink-2)}
+.amen svg{width:22px;height:22px;stroke:var(--primary);fill:none;stroke-width:1.6;display:block;margin:0 auto 5px}
+.desc{font-size:13px;color:var(--ink-2);line-height:1.8}
+.sticky{height:70px;flex-shrink:0;border-top:1px solid var(--line);background:#fff;display:flex;align-items:center;gap:12px;padding:0 16px}
+.sticky .info{flex:1}
+.sticky .info b{font-size:17px;color:var(--primary)}
+.sticky .info span{font-size:11px;color:var(--ink-3);display:block}
+.primary-btn{background:var(--primary);color:#fff;border:0;border-radius:var(--r-md);padding:12px 26px;font-size:14px;font-weight:600;cursor:pointer;font-family:var(--font)}
+.primary-btn:hover{background:var(--primary-600)}
+.mapbar{display:flex;gap:8px;padding:12px 16px;background:#fff}
+.seg{flex:1;display:flex;background:var(--surface-2);border-radius:var(--r-sm);padding:3px}
+.seg button{flex:1;border:0;background:transparent;padding:7px;border-radius:6px;font-size:12px;color:var(--ink-2);cursor:pointer;font-family:var(--font)}
+.seg button.on{background:#fff;color:var(--ink);font-weight:600;box-shadow:var(--sh-1)}
+.mapview{flex:1;position:relative;background:#E8F0E4;overflow:hidden}
+.mapview svg{position:absolute;inset:0;width:100%;height:100%}
+.pin{position:absolute;transform:translate(-50%,-100%);background:var(--primary);color:#fff;font-size:11px;font-weight:600;padding:5px 9px;border-radius:var(--r-pill);box-shadow:var(--sh-2);cursor:pointer;white-space:nowrap}
+.pin:after{content:"";position:absolute;bottom:-5px;left:50%;transform:translateX(-50%);border:5px solid transparent;border-top-color:var(--primary);border-bottom:0}
+.mapcard{position:absolute;bottom:14px;left:14px;right:14px;background:#fff;border-radius:var(--r-md);padding:12px;box-shadow:var(--sh-3);display:flex;gap:12px}
+.mapcard .thumb{width:64px;height:64px;border-radius:var(--r-sm);overflow:hidden;flex-shrink:0}
+.mapcard .thumb svg{width:100%;height:100%}
+.mapcard .info{flex:1;min-width:0}
+.mapcard .info b{font-size:13px}
+.mapcard .info .m{font-size:11px;color:var(--ink-3);margin:2px 0}
+.mapcard .info .p{font-size:14px;color:var(--primary);font-weight:700}
+.order-tabs{display:flex;gap:18px;padding:0 16px;background:#fff;border-bottom:1px solid var(--line)}
+.order-tabs span{font-size:13px;color:var(--ink-3);padding:12px 0;position:relative;cursor:pointer}
+.order-tabs span.on{color:var(--ink);font-weight:600}
+.order-tabs span.on:after{content:"";position:absolute;bottom:0;left:0;right:0;height:2px;background:var(--primary)}
+.ocard{background:#fff;border:1px solid var(--line);border-radius:var(--r-lg);margin-bottom:12px;overflow:hidden;box-shadow:var(--sh-1)}
+.ocard .top{padding:12px 14px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+.ocard .top b{font-size:13px}
+.ocard .body-row{display:flex;gap:12px;padding:12px 14px}
+.ocard .thumb{width:72px;height:72px;border-radius:var(--r-sm);overflow:hidden;flex-shrink:0}
+.ocard .thumb svg{width:100%;height:100%}
+.ocard .det{flex:1;min-width:0}
+.ocard .det b{font-size:13px}
+.ocard .det .m{font-size:11px;color:var(--ink-3);margin:3px 0}
+.ocard .det .p{font-size:13px;color:var(--ink);font-weight:600}
+.ocard .actions{display:flex;gap:8px;justify-content:flex-end;padding:0 14px 12px}
+.mini-btn{border:1px solid var(--line-2);background:#fff;border-radius:var(--r-sm);padding:6px 12px;font-size:11px;color:var(--ink-2);cursor:pointer;font-family:var(--font)}
+.mini-btn.pri{border-color:var(--primary);color:var(--primary)}
+.badge{font-size:11px;font-weight:600;padding:4px 9px;border-radius:var(--r-pill)}
+.badge.green{background:var(--success-bg);color:var(--success)}
+.badge.amber{background:var(--warning-bg);color:var(--warning)}
+.badge.gray{background:var(--surface-2);color:var(--ink-2)}
+.badge.red{background:var(--danger-bg);color:var(--danger)}
+.pay-hero{text-align:center;padding:26px 16px 18px;background:#fff}
+.pay-hero .clock{width:52px;height:52px;border-radius:50%;background:var(--warning-bg);display:grid;place-items:center;margin:0 auto 12px}
+.pay-hero .clock svg{width:26px;height:26px;stroke:var(--warning);fill:none;stroke-width:1.8}
+.pay-hero .cd{font-size:13px;color:var(--ink-2)}
+.pay-hero .cd b{color:var(--warning);font-size:20px;font-variant-numeric:tabular-nums}
+.pay-hero .amt{font-size:34px;font-weight:700;margin:14px 0 2px;letter-spacing:-.02em}
+.pay-hero .amt small{font-size:18px}
+.pay-hero .for{font-size:12px;color:var(--ink-3)}
+.qr{width:172px;height:172px;margin:20px auto;background:#fff;border:1px solid var(--line);border-radius:var(--r-md);padding:12px;display:grid;place-items:center}
+.qr svg{width:100%;height:100%}
+.paynote{text-align:center;font-size:11px;color:var(--ink-3);margin-bottom:16px}
+.chat-tabs{display:flex;background:#fff;border-bottom:1px solid var(--line)}
+.chat-tabs button{flex:1;border:0;background:transparent;padding:12px;font-size:13px;color:var(--ink-3);cursor:pointer;position:relative;font-family:var(--font)}
+.chat-tabs button.on{color:var(--primary);font-weight:600}
+.chat-tabs button.on:after{content:"";position:absolute;bottom:0;left:24%;right:24%;height:2px;background:var(--primary)}
+.chat-body{flex:1;overflow-y:auto;padding:16px;background:var(--bg)}
+.bubble{max-width:82%;padding:10px 13px;border-radius:14px;font-size:13px;margin-bottom:12px;line-height:1.6}
+.bubble.bot{background:#fff;border:1px solid var(--line);border-bottom-left-radius:4px}
+.bubble.me{background:var(--primary);color:#fff;margin-left:auto;border-bottom-right-radius:4px}
+.bubble .who{font-size:10px;color:var(--violet);font-weight:600;margin-bottom:4px}
+.chat-input{height:66px;flex-shrink:0;border-top:1px solid var(--line);background:#fff;display:flex;align-items:center;gap:10px;padding:0 14px}
+.chat-input input{flex:1;border:1px solid var(--line-2);border-radius:var(--r-pill);padding:10px 14px;font-size:13px;font-family:var(--font);outline:none}
+.chat-input button{width:38px;height:38px;border-radius:50%;background:var(--primary);color:#fff;border:0;display:grid;place-items:center;cursor:pointer;flex-shrink:0}
+.chat-input button svg{width:18px;height:18px;stroke:#fff;fill:none;stroke-width:2}
+.login-hero{background:var(--primary);color:#fff;padding:52px 24px 40px;text-align:center}
+.login-hero .mark{width:56px;height:56px;border-radius:16px;background:rgba(255,255,255,.16);display:grid;place-items:center;margin:0 auto 14px}
+.login-hero .mark svg{width:32px;height:32px;stroke:#fff;fill:none;stroke-width:1.8}
+.login-hero h1{font-size:24px;margin:0 0 6px;letter-spacing:-.02em}
+.login-hero p{font-size:12px;opacity:.85;margin:0}
+.login-form{background:#fff;margin:-20px 16px 0;border-radius:var(--r-lg);padding:22px;box-shadow:var(--sh-2);position:relative}
+.seg2{display:flex;background:var(--surface-2);border-radius:var(--r-sm);padding:3px;margin-bottom:18px}
+.seg2 button{flex:1;border:0;background:transparent;padding:9px;border-radius:6px;font-size:13px;color:var(--ink-2);cursor:pointer;font-family:var(--font)}
+.seg2 button.on{background:#fff;color:var(--ink);font-weight:600;box-shadow:var(--sh-1)}
+.fld{margin-bottom:14px}
+.fld label{display:block;font-size:12px;font-weight:600;color:var(--ink-2);margin-bottom:6px}
+.fld input{width:100%;border:1px solid var(--line-2);border-radius:var(--r-sm);padding:12px;font-size:14px;font-family:var(--font);outline:none}
+.fld input:focus{border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-50)}
+.login-form .primary-btn{width:100%;margin-top:6px}
+.toast{position:absolute;bottom:96px;left:50%;transform:translateX(-50%);background:rgba(16,24,40,.9);color:#fff;font-size:12px;padding:9px 16px;border-radius:var(--r-pill);opacity:0;transition:opacity .25s;pointer-events:none;z-index:20;white-space:nowrap}
+.toast.show{opacity:1}
+.cap{font-size:11px;color:var(--ink-3);text-align:center;padding:8px 0 2px}
+@media(max-width:820px){
+  .stage{flex-direction:column;align-items:center;padding:20px 12px;gap:20px}
+  .side{position:static;width:100%;max-width:390px}
+  .side .note{display:none}
+  .device{width:100%;max-width:390px;height:780px;border-width:8px}
+}
+</style>
+</head>
+<body>
+<div class="stage">
+  <aside class="side">
+    <h1>栖宿 · 用户端</h1>
+    <div class="sub">移动端优先高保真原型 · 7 个核心界面</div>
+    <div class="grp">主路径</div>
+    <div class="slist" id="nav">
+      <button data-s="login" class="on"><span class="n">1</span>登录 / 注册</button>
+      <button data-s="home"><span class="n">2</span>推荐首页</button>
+      <button data-s="detail"><span class="n">3</span>房源详情 + 预订</button>
+      <button data-s="map"><span class="n">4</span>地图找房</button>
+      <button data-s="orders"><span class="n">5</span>我的订单</button>
+      <button data-s="pay"><span class="n">6</span>支付收银台</button>
+      <button data-s="chat"><span class="n">7</span>智能客服</button>
+    </div>
+    <div class="note">交互说明：点击左侧切换界面；首页筛选 Chip、收藏、地图/列表切换、订单 Tab、客服 Tab 与发送消息均可点击。数据取自真实房源种子库。</div>
+  </aside>
+
+  <div class="device-wrap">
+    <div class="device">
+      <div class="status"><span>9:41</span><div class="notch"></div><span>●●● ▰</span></div>
+
+      <!-- 1. 登录 -->
+      <div class="screen on" id="s-login">
+        <div class="body" style="background:#fff">
+          <div class="login-hero">
+            <div class="mark"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22v-7h6v7"/></svg></div>
+            <h1>栖宿</h1><p>找到旅途中的家</p>
+          </div>
+          <div class="login-form">
+            <div class="seg2"><button class="on" data-mode="login">登录</button><button data-mode="register">注册</button></div>
+            <div class="fld"><label>用户名</label><input placeholder="请输入用户名" value=" traveler"></div>
+            <div class="fld"><label>密码</label><input type="password" placeholder="至少 6 位" value="123456"></div>
+            <button class="primary-btn" onclick="go('home')">进入栖宿</button>
+          </div>
+          <div class="cap">强制登录 · JWT 凭证安全存储</div>
+        </div>
+      </div>
+
+      <!-- 2. 首页 -->
+      <div class="screen" id="s-home">
+        <div class="appbar blue"><h2>栖宿 · 为你推荐</h2><svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg></div>
+        <div class="body">
+          <div class="hero-mini"><h3>今天想去哪里？</h3><p>40 套精选房源 · 10 个目的地</p></div>
+          <div class="pad" style="padding-top:0"><div class="searchbar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg><span>搜索城市或风格</span></div></div>
+          <div class="pad" style="padding-top:6px"><div class="chips" id="filterChips"></div></div>
+          <div class="pad" style="padding-top:0" id="homeCards"></div>
+        </div>
+        <div class="tabbar" data-tab="home"></div>
+      </div>
+
+      <!-- 3. 详情 -->
+      <div class="screen" id="s-detail">
+        <div class="appbar"><svg class="ico" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg><h2>房源详情</h2><svg class="ico" viewBox="0 0 24 24"><path d="M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11z"/></svg></div>
+        <div class="body">
+          <div class="gallery" id="detailGallery"><div class="count">1 / 6</div></div>
+          <div class="dhead"><h1>洱海边白族院落</h1><div class="meta"><span><b>★ 4.9</b></span><span>大理·才村</span><span>可住 2 人</span></div><div class="price">¥520 <small>/ 晚</small></div></div>
+          <div class="block"><h3>房源设施</h3><div class="amen" id="amenities"></div></div>
+          <div class="block"><h3>房源描述</h3><div class="desc">步行 3 分钟到洱海生态廊道，白族传统院落改造。独立小院，夜晚可看苍山星空，适合安静度假。</div></div>
+        </div>
+        <div class="sticky"><div class="info"><b>¥520 <span style="font-size:11px;color:var(--ink-3);font-weight:400">/ 晚</span></b><span>已选 2 晚 · 含税费</span></div><button class="primary-btn" onclick="go('pay')">立即预订</button></div>
+      </div>
+
+      <!-- 4. 地图 -->
+      <div class="screen" id="s-map">
+        <div class="appbar"><h2>地图找房</h2><svg class="ico" viewBox="0 0 24 24"><path d="M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11z"/></svg></div>
+        <div class="mapbar"><div class="seg" id="mapSeg"><button class="on">地图</button><button>列表</button></div></div>
+        <div class="mapview" id="mapview">
+          <svg viewBox="0 0 390 560" preserveAspectRatio="xMidYMid slice">
+            <rect width="390" height="560" fill="#E9F0E4"/>
+            <path d="M0 120 Q90 90 190 130 T390 110 L390 0 L0 0Z" fill="#DCE9F5"/>
+            <path d="M0 430 Q120 400 220 450 T390 420 L390 560 L0 560Z" fill="#DCE9F5"/>
+            <path d="M40 0 Q70 200 50 560" stroke="#fff" stroke-width="10" fill="none" opacity=".7"/>
+            <path d="M0 300 Q200 260 390 320" stroke="#fff" stroke-width="8" fill="none" opacity=".7"/>
+            <path d="M250 0 Q230 280 300 560" stroke="#fff" stroke-width="7" fill="none" opacity=".6"/>
+            <circle cx="200" cy="60" r="26" fill="#C7DBCB" opacity=".5"/>
+          </svg>
+          <div class="pin" style="left:34%;top:38%">¥520</div>
+          <div class="pin" style="left:62%;top:30%">¥380</div>
+          <div class="pin" style="left:72%;top:56%">¥880</div>
+          <div class="pin" style="left:46%;top:64%">¥260</div>
+          <div class="mapcard"><div class="thumb" id="mapThumb"></div><div class="info"><b>洱海边白族院落</b><div class="m">大理·才村 · 余 2 间 · 2 晚</div><div class="p">¥1,040</div></div><button class="mini-btn pri" style="align-self:center" onclick="go('pay')">预订</button></div>
+        </div>
+      </div>
+
+      <!-- 5. 订单 -->
+      <div class="screen" id="s-orders">
+        <div class="appbar"><h2>我的订单</h2><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></div>
+        <div class="body">
+          <div class="order-tabs" id="orderTabs"><span class="on">全部</span><span>待入住</span><span>已完成</span><span>已取消</span></div>
+          <div class="pad" style="padding-top:14px" id="orderList"></div>
+        </div>
+        <div class="tabbar" data-tab="orders"></div>
+      </div>
+
+      <!-- 6. 支付 -->
+      <div class="screen" id="s-pay">
+        <div class="appbar"><svg class="ico" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg><h2>收银台</h2></div>
+        <div class="body">
+          <div class="pay-hero">
+            <div class="clock"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
+            <div class="cd">请在 <b id="countdown">14:59</b> 内完成支付</div>
+            <div class="amt"><small>¥</small>1,040.00</div>
+            <div class="for">洱海边白族院落 · 2 晚</div>
+          </div>
+          <div class="qr" id="qrBox"></div>
+          <div class="paynote">使用手机扫码完成支付 · Mock 收银台演示</div>
+          <div class="pad" style="padding-top:0"><button class="primary-btn" style="width:100%" id="payBtn" onclick="payDone()">模拟支付成功</button></div>
+        </div>
+      </div>
+
+      <!-- 7. 客服 -->
+      <div class="screen" id="s-chat">
+        <div class="appbar blue"><h2>栖宿客服</h2><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg></div>
+        <div class="chat-tabs" id="chatTabs"><button class="on">智能助手</button><button>人工客服</button></div>
+        <div class="chat-body" id="chatBody">
+          <div class="bubble bot"><div class="who">AI 助手</div>你好！我可以帮你查房源、看余量和推荐。有什么可以帮你？</div>
+          <div class="bubble me">有没有安静、能看星星的院子？</div>
+          <div class="bubble bot"><div class="who">AI 助手</div>为你找到「苍山脚下观星小屋」[房源2]，大理喜洲，¥380/晚，独立小院可观星空，评分 4.7。点击卡片即可查看详情。</div>
+        </div>
+        <div class="chat-input"><input id="chatInput" placeholder="输入消息…"><button onclick="sendChat()"><svg viewBox="0 0 24 24"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/></svg></button></div>
+      </div>
+
+      <div class="toast" id="toast"></div>
+    </div>
+    <div class="cap">栖宿 QISU · 用户端高保真原型 · 自包含单文件</div>
+  </div>
+</div>
+
+<script>
+// ---------- 内联 SVG 场景插画（按标签，零外部依赖）----------
+function scene(kind){
+  var sky='#DBEAFE', land='#BFDBFE', accent='#2563EB';
+  if(kind==='lake'){sky='#E0F2FE';land='#BAE6FD';accent='#0284C7';}
+  if(kind==='mountain'){sky='#EDE9FE';land='#DDD6FE';accent='#7C3AED';}
+  if(kind==='sea'){sky='#CFFAFE';land='#A5F3FC';accent='#0891B2';}
+  if(kind==='spring'){sky='#D1FAE5';land='#A7F3D0';accent='#059669';}
+  if(kind==='country'){sky='#ECFCCB';land='#D9F99D';accent='#65A30D';}
+  var sun='<circle cx="300" cy="42" r="20" fill="#FDE68A"/>';
+  var hills='<path d="M0 110 Q70 60 150 105 T300 95 T390 110 L390 150 L0 150Z" fill="'+land+'"/>';
+  var house='<g><path d="M120 96l40-28 40 28v34h-80z" fill="#fff" stroke="'+accent+'" stroke-width="2"/><path d="M112 98l48-34 48 34" fill="none" stroke="'+accent+'" stroke-width="3" stroke-linecap="round"/><rect x="150" y="112" width="14" height="18" fill="'+accent+'"/><rect x="128" y="106" width="12" height="12" fill="#BFDBFE"/></g>';
+  if(kind==='sea'){house='<g><path d="M0 118 Q100 108 200 118 T390 116 L390 150 L0 150Z" fill="#22D3EE" opacity=".5"/><path d="M150 70l30-22 30 22v40h-60z" fill="#fff" stroke="'+accent+'" stroke-width="2"/><rect x="168" y="84" width="24" height="16" fill="#A5F3FC"/></g>';}
+  if(kind==='mountain'){house='<g><path d="M60 120L150 40l40 45 30-30 110 65z" fill="'+accent+'" opacity=".35"/><path d="M150 40l40 45-20-8z" fill="#fff"/><path d="M150 118l40-28 40 28v32h-80z" fill="#fff" stroke="'+accent+'" stroke-width="2"/></g>';}
+  return '<svg viewBox="0 0 390 150" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg"><rect width="390" height="150" fill="'+sky+'"/>'+sun+hills+house+'</svg>';
+}
+function kindOf(tags){
+  var s=new Set(tags||[]);
+  if(s.has('海景'))return 'sea';
+  if(s.has('温泉'))return 'spring';
+  if(s.has('湖景'))return 'lake';
+  if(s.has('山景')||s.has('悬崖')||s.has('星空'))return 'mountain';
+  if(s.has('田园')||s.has('露营'))return 'country';
+  return 'default';
+}
+var LISTINGS=[
+  {id:1,t:'洱海边白族院落',loc:'大理·才村',p:520,r:4.9,tags:['湖景','文艺','独栋','停车'],reason:'符合你的湖景偏好'},
+  {id:2,t:'苍山脚下观星小屋',loc:'大理·喜洲',p:380,r:4.7,tags:['山景','星空','安静','可做饭'],reason:'安静 · 星空房'},
+  {id:14,t:'竹林温泉小院',loc:'莫干山·后坞',p:880,r:4.8,tags:['温泉','山景','安静','独栋'],reason:'私汤入户'},
+  {id:4,t:'田园亲子农场',loc:'大理·坝区',p:460,r:4.8,tags:['田园','亲子','宠物友好','停车'],reason:'适合家庭出行'},
+  {id:9,t:'鼓浪屿海景老别墅',loc:'厦门·鼓浪屿',p:780,r:4.9,tags:['海景','文艺','独栋'],reason:'高分海景房'},
+  {id:13,t:'莫干山悬崖泳池别墅',loc:'莫干山·庾村',p:1280,r:4.9,tags:['悬崖','泳池','山景','设计感'],reason:'无边泳池'}
+];
+var FILTERS=['为你推荐','湖景','海景','山景','温泉','亲子','设计感','安静'];
+var curFilter='为你推荐';
+
+function renderChips(){
+  document.getElementById('filterChips').innerHTML=FILTERS.map(function(f){
+    return '<div class="chip'+(f===curFilter?' on':'')+'" onclick="pickFilter(\''+f+'\')">'+f+'</div>';
+  }).join('');
+}
+function pickFilter(f){curFilter=f;renderChips();renderCards();
+  toast(f==='为你推荐'?'已恢复推荐':'已筛选「'+f+'」');}
+function renderCards(){
+  var list=LISTINGS.filter(function(l){
+    if(curFilter==='为你推荐')return true;
+    return l.tags.indexOf(curFilter)>=0;
+  });
+  if(!list.length){document.getElementById('homeCards').innerHTML='<div style="text-align:center;color:var(--ink-3);font-size:13px;padding:40px 0">暂无「'+curFilter+'」房源，试试其它风格</div>';return;}
+  document.getElementById('homeCards').innerHTML=list.map(function(l){
+    return '<div class="lcard" onclick="go(\'detail\')">'+
+      '<div class="cover">'+scene(kindOf(l.tags))+'<button class="fav" onclick="event.stopPropagation();toggleFav(this)"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11z"/></svg></button></div>'+
+      '<div class="info"><div class="row1"><span class="ttl">'+l.t+'</span><span class="rate">★ '+l.r+'</span></div>'+
+      '<div class="loc">'+l.loc+'</div><div class="tags">'+l.tags.map(function(t){return '<span>'+t+'</span>';}).join('')+'</div>'+
+      '<div class="price">¥'+l.p+' <small>/ 晚</small></div>'+
+      '<div class="reason"><b>✦ AI</b> '+l.reason+'</div></div></div>';
+  }).join('');
+}
+function toggleFav(el){el.classList.toggle('on');toast(el.classList.contains('on')?'已收藏':'已取消收藏');}
+
+function renderDetail(){
+  document.getElementById('detailGallery').insertAdjacentHTML('afterbegin',scene('lake'));
+  var amens=[['wifi','无线网络'],['car','免费停车'],['chef','可做饭'],['pet','宠物友好']];
+  var ico={wifi:'<path d="M5 12a10 10 0 0 1 14 0M8 15a6 6 0 0 1 8 0M12 18h.01"/>',car:'<path d="M5 17h14M3 17v-4l2-5h14l2 5v4M7 17v2M17 17v2"/>',chef:'<path d="M6 14a4 4 0 1 1 8 0v6H6zM14 14h4a2 2 0 0 1 0 4h-4"/>',pet:'<circle cx="7" cy="10" r="2"/><circle cx="17" cy="10" r="2"/><path d="M12 12a4 4 0 0 1 8 0c0 3-4 5-4 5s-4-2-4-5z"/>'};
+  document.getElementById('amenities').innerHTML=amens.map(function(a){return '<div><svg viewBox="0 0 24 24">'+ico[a[0]]+'</svg>'+a[1]+'</div>';}).join('');
+  document.getElementById('mapThumb').innerHTML=scene('lake');
+}
+
+var ORDERS=[
+  {t:'洱海边白族院落',loc:'大理·才村',p:'¥1,040',st:'待入住',cls:'green',act:'办理入住',days:'10-12 · 2 晚'},
+  {t:'竹林温泉小院',loc:'莫干山·后坞',p:'¥880',st:'待支付',cls:'amber',act:'去支付',days:'15-16 · 1 晚'},
+  {t:'鼓浪屿海景老别墅',loc:'厦门·鼓浪屿',p:'¥1,560',st:'已退房',cls:'gray',act:'查看详情',days:'01-03 · 2 晚'}
+];
+function renderOrders(){
+  document.getElementById('orderList').innerHTML=ORDERS.map(function(o){
+    return '<div class="ocard"><div class="top"><b>订单 '+o.days+'</b><span class="badge '+o.cls+'">'+o.st+'</span></div>'+
+      '<div class="body-row"><div class="thumb">'+scene('lake')+'</div><div class="det"><b>'+o.t+'</b><div class="m">'+o.loc+'</div><div class="p">'+o.p+'</div></div></div>'+
+      '<div class="actions"><button class="mini-btn">查看详情</button><button class="mini-btn pri" onclick="orderAct(\''+o.act+'\')">'+o.act+'</button></div></div>';
+  }).join('');
+}
+function orderAct(a){
+  if(a==='去支付'){go('pay');}
+  else toast(a+'成功');
+}
+
+function renderTabbar(el){
+  var cur=el.getAttribute('data-tab');
+  var items=[
+    ['home','M3 11l9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z','推荐'],
+    ['map','M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11z','地图'],
+    ['orders','M3 5h18v15H3zM3 10h18','订单'],
+    ['chat','M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z','我的']
+  ];
+  el.innerHTML=items.map(function(it){
+    return '<button class="tab'+(it[0]===cur?' on':'')+'" onclick="go(\''+it[0]+'\')"><svg viewBox="0 0 24 24"><path d="'+it[1]+'"/></svg>'+it[2]+'</button>';
+  }).join('');
+}
+
+function go(s){
+  document.querySelectorAll('.screen').forEach(function(x){x.classList.remove('on');});
+  var cur=document.getElementById('s-'+s);
+  if(!cur)return;
+  cur.classList.add('on');
+  document.querySelectorAll('#nav button').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-s')===s);});
+  // 各屏滚动容器类名不同：.body / .mapview / .chat-body，容错重置
+  var sc=cur.querySelector('.body')||cur.querySelector('.mapview')||cur.querySelector('.chat-body');
+  if(sc)sc.scrollTop=0;
+}
+
+// ---- 交互绑定 ----
+document.querySelectorAll('#nav button').forEach(function(b){b.onclick=function(){go(b.getAttribute('data-s'));};});
+document.querySelectorAll('.seg2 button').forEach(function(b){b.onclick=function(){
+  document.querySelectorAll('.seg2 button').forEach(function(x){x.classList.remove('on');});b.classList.add('on');
+};});
+document.querySelectorAll('.order-tabs span').forEach(function(s){s.onclick=function(){
+  document.querySelectorAll('.order-tabs span').forEach(function(x){x.classList.remove('on');});s.classList.add('on');toast('已切换「'+s.textContent+'」');
+};});
+document.getElementById('chatTabs').querySelectorAll('button').forEach(function(b){b.onclick=function(){
+  document.querySelectorAll('#chatTabs button').forEach(function(x){x.classList.remove('on');});b.classList.add('on');
+  toast(b.textContent==='人工客服'?'正在接入人工客服…':'已切换到智能助手');
+};});
+document.getElementById('mapSeg').querySelectorAll('button').forEach(function(b){b.onclick=function(){
+  document.querySelectorAll('#mapSeg button').forEach(function(x){x.classList.remove('on');});b.classList.add('on');
+  document.getElementById('mapview').querySelector('.mapcard').style.display=b.textContent==='地图'?'flex':'none';
+  toast('已切换「'+b.textContent+'」视图');
+};});
+
+function sendChat(){
+  var inp=document.getElementById('chatInput');var v=inp.value.trim();if(!v)return;
+  var body=document.getElementById('chatBody');
+  body.insertAdjacentHTML('beforeend','<div class="bubble me">'+escapeHtml(v)+'</div>');
+  inp.value='';
+  setTimeout(function(){
+    body.insertAdjacentHTML('beforeend','<div class="bubble bot"><div class="who">智能助手</div>我已记录你的需求，正在为你检索匹配的房源… 可点击「地图找房」查看分布。</div>');
+    body.scrollTop=body.scrollHeight;
+  },500);
+  body.scrollTop=body.scrollHeight;
+}
+function escapeHtml(s){return s.replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+
+function payDone(){
+  var t=document.getElementById('toast');t.textContent='支付成功 · 订单已确认';t.classList.add('show');
+  document.getElementById('payBtn').textContent='✓ 支付成功';
+  setTimeout(function(){t.classList.remove('show');go('orders');},900);
+}
+var cd=899;
+setInterval(function(){if(cd<=0)return;cd--;var m=Math.floor(cd/60),s=cd%60;
+  document.getElementById('countdown').textContent=(m<10?'0':'')+m+':'+(s<10?'0':'')+s;},1000);
+var toastTimer;
+function toast(msg){var t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');
+  clearTimeout(toastTimer);toastTimer=setTimeout(function(){t.classList.remove('show');},1600);}
+
+// QR 码模拟（纯 SVG 方块图案）
+function renderQR(){
+  var cells='';var seed=7;
+  for(var y=0;y<21;y++)for(var x=0;x<21;x++){
+    seed=(seed*1103515245+12345)&0x7fffffff;var on=((seed>>16)&1)===1;
+    var finder=(x<7&&y<7)||(x>13&&y<7)||(x<7&&y>13);
+    if(on||finder)cells+='<rect x="'+(x*8)+'" y="'+(y*8)+'" width="8" height="8" fill="#101828"/>';
+  }
+  document.getElementById('qrBox').innerHTML='<svg viewBox="0 0 168 168" xmlns="http://www.w3.org/2000/svg"><rect width="168" height="168" fill="#fff"/>'+cells+'</svg>';
+}
+
+renderChips();renderCards();renderDetail();renderOrders();renderQR();
+document.querySelectorAll('.tabbar').forEach(renderTabbar);
+</script>
+</body>
+</html>

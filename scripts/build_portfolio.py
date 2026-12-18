@@ -66,7 +66,7 @@ def test_distribution() -> list[tuple[str, int]]:
         "即时通讯": ["test_im.py"],
         "多端接入": ["test_mobile_contract.py"],
         "语义检索": ["test_semantic.py"],
-        "前端自检": ["test_frontend.py", "test_login_page.py"],
+        "前端自检": ["test_frontend.py", "test_login_page.py", "test_role_home.py", "test_role_e2e.py"],
         "数据模型": ["test_models.py"],
         "CI 与交付": ["test_ci.py", "test_portfolio.py"],
     }
@@ -315,6 +315,7 @@ __SECTIONS__
 <li><strong>前后端分离架构</strong>：Nginx 前端 + FastAPI 后端 + PostgreSQL，Docker Compose 一键编排；<code>config.js</code> 动态注入 API 基址，CORS 可配置。</li>
 <li><strong>双后端数据层</strong>：SQLAlchemy Core 统一 SQL，SQLite（本地/测试）与 PostgreSQL（生产）无缝切换，用例全覆盖。</li>
 <li><strong>零依赖前端</strong>：原生 HTML/CSS/JS 单页，卡片插画为内联 SVG，无需构建步骤。</li>
+<li><strong>角色化主页路由</strong>：四级角色（user / viewer / operator / admin）登录后进入不同主页——普通用户进用户端，运营角色进后台并按 canWrite/canAdmin 分级可见；config.js 提供唯一映射 homeForRole，越权访问地址栏自动回退本人主页，管理员可从后台「预览用户端」进入，首屏防闪烁带超时兜底。</li>
 <li><strong>CI 保障</strong>：GitHub Actions 在 Python 3.11/3.12/3.13 三个版本自动运行测试。</li>
 <li><strong>工程闭环</strong>：每个功能模块独立 commit 并配套测试；README 测试数与 commit 数由断言自动校验，防止文档漂移。</li>
 </ul>
@@ -486,6 +487,7 @@ def check(doc: str) -> list[str]:
         "多端原生接入", "Android / iOS / PWA", "契约先行", "WebView 复用",
         "离线语义检索", "semantic_search", "评测集", "不越硬约束",
         "UI 设计方案", "现代简约", "移动端优先",  # UI 设计作品入口不可缺失
+        "角色化主页路由", "homeForRole",  # 角色路由能力不可缺失
         'href="design/index.html"', 'href="design/user-app.html"',  # 设计原型相对链接
         REPO_URL,  # 仓库入口不可缺失，否则作品集无法引导到源码
         PAGES_URL,  # 在线展示入口不可缺失
@@ -521,6 +523,7 @@ def reverse_test() -> int:
         ("删除多端接入内容", lambda d: d.replace("多端原生接入", "已移除该项")),
         ("删除语义检索内容", lambda d: d.replace("离线语义检索", "已移除该项")),
         ("删除 UI 设计入口", lambda d: d.replace("UI 设计方案", "已移除该项")),
+        ("删除角色路由内容", lambda d: d.replace("角色化主页路由", "已移除该项")),
         ("删除设计原型链接", lambda d: d.replace('href="design/user-app.html"', 'href="REMOVED.html"')),
         ("删除 IM 工作台内容", lambda d: d.replace("admin.html</code> 第八视图", "已移除该项")),
         ("删除智能客服内容", lambda d: d.replace("大模型智能客服", "已移除该项")),

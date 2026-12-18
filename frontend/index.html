@@ -237,10 +237,13 @@ button.submit:hover { transform: translateY(-1px); box-shadow: 0 8px 18px -6px r
 .chat-panel { border-color: var(--line); box-shadow: var(--shadow-lg); border-radius: 18px; }
 .chat-head { background: linear-gradient(120deg, #1d4ed8, #3b82f6); }
 .map-card { box-shadow: var(--shadow-lg); border-color: var(--line); border-radius: 14px; }
+/* 首屏防闪烁：角色判定完成前隐藏内容，判定后淡入；超时兜底防白屏 */
+body { transition: opacity .22s ease; }
+body.booting { opacity: 0; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
-<body>
+<body class="booting">
 <header>
   <div class="auth-bar" id="auth-bar">
     <span id="auth-status" class="auth-status">未登录</span>
@@ -398,6 +401,10 @@ function promptInstall() {
 const API_BASE = (typeof window.__API_BASE__ === 'string' ? window.__API_BASE__ : '').replace(/\/$/, '');
 // 统一包裹 fetch：跨域时自动加 API 基址，并携带凭证（Authorization / Cookie）。
 // 强制登录：任一接口返回 401（未登录或凭证失效）立即清理 token 并跳转登录页。
+// 首屏防闪烁：角色判定完成前 body 隐藏，判定后或超时后显示，避免白屏卡死。
+function revealBody() { document.body.classList.remove('booting'); }
+setTimeout(revealBody, 1200);
+
 let redirectingToLogin = false;
 function goLogin() {
   if (redirectingToLogin) return;
@@ -1654,7 +1661,16 @@ async function bootstrap() {
   try {
     const me = await fetch('/api/me', { headers: authHeaders() });
     if (!me.ok) return;  // 401 已由 fetch 包装清理 token 并跳转登录页
-    window.__IS_ADMIN__ = !!(await me.json()).is_admin;
+    const meData = await me.json();
+    window.__IS_ADMIN__ = !!meData.is_admin;
+    // 越权回退：运营角色(viewer/operator/admin)不应停留在用户端，回本人主页(后台)。
+    // 管理员可用 ?preview=1 显式预览用户端（从后台「预览用户端」入口进入）。
+    const role = meData.role || '';
+    const preview = new URLSearchParams(window.location.search).get('preview') === '1';
+    if (isOpsRole(role) && !(preview && role === 'admin')) {
+      window.location.replace('admin.html');
+      return;
+    }
     updateAuthBar();
   } catch (e) { /* 后端不可达时仍尝试加载，由页面给出可读提示 */ }
   loadOptions();
@@ -1662,6 +1678,7 @@ async function bootstrap() {
   initIm();
   // 收银台支付成功后回跳 index.html?open_orders=1 时自动展开订单中心
   if (new URLSearchParams(window.location.search).get('open_orders') === '1') showOrders();
+  revealBody();
 }
 bootstrap();
 </script>

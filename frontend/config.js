@@ -6,3 +6,13 @@ window.__API_BASE__ = '';
 window.__TMAP_KEY__ = '';
 // 即时通讯 WebSocket 地址：留空时由 __API_BASE__ 推导；同源反代用 '/api/im/ws'。
 window.__WS_BASE__ = '';
+
+// 角色 → 默认主页的唯一映射。所有页面共用，避免各写一套规则漂移。
+// user 及未知角色进用户端；viewer/operator/admin 进运营后台。
+function homeForRole(role) {
+  return (role === 'viewer' || role === 'operator' || role === 'admin')
+    ? 'admin.html' : 'index.html';
+}
+function isOpsRole(role) {
+  return role === 'viewer' || role === 'operator' || role === 'admin';
+}

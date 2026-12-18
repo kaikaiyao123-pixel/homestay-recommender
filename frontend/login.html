@@ -165,11 +165,21 @@ function setMode(mode) {
   document.getElementById('auth-password').setAttribute('autocomplete', isLogin ? 'current-password' : 'new-password');
 }
 
-function goHome(token) {
+async function goHome(token) {
   window.localStorage.setItem('homestay_token', token);
   // 身份切换后旧客服会话归属失效，避免回跳后 403
   window.localStorage.removeItem('homestay_chat_session');
-  window.location.href = nextUrl;
+  // 按角色决定落地主页：user→用户端，viewer/operator/admin→运营后台。
+  // next 参数仅在目标页与角色匹配时保留，防止普通用户伪造 next=admin.html。
+  let role = '';
+  try {
+    const me = await fetch('/api/me', { headers: { 'Authorization': 'Bearer ' + token } });
+    if (me.ok) role = (await me.json()).role || '';
+  } catch (e) { /* 后端不可达时回退到 homeForRole 的默认分支 */ }
+  const roleHome = homeForRole(role);
+  const nextBase = nextUrl.split('?')[0].replace(/^\//, '');
+  const dest = (isOpsRole(role) ? 'admin.html' : 'index.html') === nextBase ? nextUrl : roleHome;
+  window.location.href = dest;
 }
 
 document.getElementById('auth-form').addEventListener('submit', async function (event) {

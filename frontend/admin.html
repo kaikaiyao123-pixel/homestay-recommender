@@ -131,6 +131,9 @@ tr:last-child td { border-bottom: none; }
 .im-reply { display: flex; gap: 8px; }
 .im-reply input { flex: 1; padding: 8px 10px; border: 1px solid var(--border); border-radius: 7px; font-size: 13px; }
 .im-actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+/* 首屏防闪烁：角色判定完成前隐藏内容 */
+body { transition: opacity .22s ease; }
+body.booting { opacity: 0; }
 
 /* ==== 现代简约视觉增强层（仅样式，不改变结构与逻辑）==== */
 :root { --ink: #101828; --ink-2: #475467; --line: #e4e7ec; --ok: #12b76a; }
@@ -172,11 +175,12 @@ tbody tr:hover td { background: #f9fbff; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
-<body>
+<body class="booting">
 <header>
   <h1>民宿推荐系统 · 运营后台</h1>
   <span class="spacer"></span>
   <span class="who" id="who"></span>
+  <a href="index.html?preview=1" id="preview-home" hidden>预览用户端</a>
   <a href="index.html">返回首页</a>
   <button type="button" id="logout-btn">退出</button>
 </header>
@@ -351,6 +355,10 @@ tbody tr:hover td { background: #f9fbff; }
 </main>
 
 <script>
+// 首屏防闪烁：角色判定完成前 body 隐藏，判定后或超时后显示，避免白屏卡死。
+function revealBody() { document.body.classList.remove('booting'); }
+setTimeout(revealBody, 1200);
+
 // 运营后台：零框架、零外部依赖；所有 /api/admin/* 请求都要求后台角色 JWT。
 const API_BASE = (typeof window.__API_BASE__ === 'string' ? window.__API_BASE__ : '').replace(/\/$/, '');
 const _nativeFetch = window.fetch.bind(window);
@@ -444,13 +452,17 @@ async function bootstrap() {
   }
   try {
     const me = await api('/api/me');
-    if (!me.is_admin) {
-      globalNotice('当前账号不是管理员，即将返回首页', 'err');
+    // 角色门槛：viewer/operator/admin 均可进后台（内部按钮级权限由 canWrite/canAdmin 控制）。
+    // me.is_admin 仅作老数据兜底推导 role；user（不是管理员/运营）回退到本人主页。
+    const meRole = me.role || (me.is_admin ? 'admin' : 'user');
+    if (!isOpsRole(meRole)) {
+      globalNotice('当前账号不是管理员/运营，即将返回首页', 'err');
       document.getElementById('editor').hidden = true;
       setTimeout(function () { window.location.replace('index.html'); }, 1500);
       return;
     }
-    currentRole = me.role || 'admin';
+    currentRole = meRole;
+    document.getElementById('preview-home').hidden = meRole !== 'admin';
     document.getElementById('who').textContent = (ROLE_LABELS[currentRole] || currentRole) + ' · ' + (me.client_id || '');
     document.getElementById('nav-hint').textContent = '权限：' + (ROLE_LABELS[currentRole] || currentRole) +
       (canWrite() ? '（可写）' : '（只读）');
@@ -472,8 +484,10 @@ async function bootstrap() {
       b.addEventListener('click', function () { setView(b.dataset.view); });
     });
     await setView('overview');
+    revealBody();
   } catch (e) {
     globalNotice(e.message || '加载失败', 'err');
+    revealBody();
   }
 }
 

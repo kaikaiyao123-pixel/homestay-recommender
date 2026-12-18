@@ -8,6 +8,7 @@
 """
 
 import json
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -20,9 +21,17 @@ from app.main import app
 
 ROOT = Path(__file__).parent.parent
 CONFIG_JS = ROOT / "frontend" / "config.js"
-NODE = Path(r"C:\Users\黄凯斌\.workbuddy-ai\binaries\node\versions\22.22.2-2\node.exe")
 ADMIN_NAME = "route_admin"
 ADMIN_PWD = "route-admin-pass-123"
+
+
+def _find_node():
+    """跨平台定位 Node：优先 PATH，其次本机受管运行时；都没有则返回 None。"""
+    found = shutil.which("node")
+    if found:
+        return found
+    local = Path.home() / ".workbuddy-ai/binaries/node/versions/22.22.2-2/node.exe"
+    return str(local) if local.exists() else None
 
 
 @pytest.fixture
@@ -52,6 +61,9 @@ def user_id(client, admin_headers, name):
 
 
 def test_role_to_home_real_chain(client):
+    node = _find_node()
+    if not node:
+        pytest.skip("未找到 Node 运行时，跳过 config.js 真实执行验收")
     admin_tok = login(client, ADMIN_NAME, ADMIN_PWD)
     assert client.get("/api/me", headers=hdr(admin_tok)).json()["role"] == "admin"
     ah = hdr(admin_tok)
@@ -79,7 +91,7 @@ def test_role_to_home_real_chain(client):
         "const rows=%s.map(r=>({role:r,home:homeForRole(r),ops:isOpsRole(r)}));"
         "console.log(JSON.stringify(rows));"
     ) % (json.dumps(str(CONFIG_JS)), json.dumps(roles))
-    r = subprocess.run([str(NODE), "-e", probe], capture_output=True, text=True, timeout=20)
+    r = subprocess.run([node, "-e", probe], capture_output=True, text=True, timeout=20)
     assert r.returncode == 0, "Node 执行失败: %s" % r.stderr
     rows = {x["role"]: x for x in json.loads(r.stdout.strip())}
 

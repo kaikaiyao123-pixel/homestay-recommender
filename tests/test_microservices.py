@@ -265,3 +265,19 @@ def test_reverse_injection_detects_redis_guard_removal():
     broken = src.replace('if envelope.get("instance") == self._instance_id:', 'if False:', 1)
     assert 'if envelope.get("instance") == self._instance_id:' in src
     assert 'if envelope.get("instance") == self._instance_id:' not in broken
+
+
+def test_env_example_documents_new_variables():
+    """环境变量模板必须说明微服务新增配置，避免部署时无从得知。"""
+    env_example = (ROOT / ".env.example").read_text(encoding="utf-8")
+    for var in ["AI_SERVICE_MODE", "AI_SERVICE_URL", "IM_REDIS_URL"]:
+        assert var in env_example, f".env.example 缺少微服务配置: {var}"
+
+
+def test_compose_services_present():
+    """docker-compose 必须编排 redis/ai/im 三个新服务。"""
+    compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    for svc in ["redis:", "ai:", "im:"]:
+        assert svc in compose, f"docker-compose 缺少服务: {svc}"
+    assert "services.ai.main:app" in compose
+    assert "services.im.main:app" in compose

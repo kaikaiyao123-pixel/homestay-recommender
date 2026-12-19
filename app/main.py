@@ -1,7 +1,6 @@
 """民宿推荐系统 API 入口。"""
 
 import os
-import uuid
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -11,10 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 
-from app import auth, images, im
-from app.agent import AgentRecommendation, run_agent
-from app.chat import ChatResponse, run_chat
-from app.semantic import SemanticRanker
+from app import ai_api, auth, images, im
 from app.database import (
     MAX_NIGHTS,
     PAYMENT_STATUSES,
@@ -105,10 +101,8 @@ from app.models import (
     OrderListResponse,
     OrderStatsResponse,
     PaymentEvent,
-    UserPreference,
 )
 from app.payments import current_provider_name, get_provider
-from app.recommender import Recommendation, recommend
 from app.seed import DESTINATIONS, TAGS, get_listing_by_id, load_listings
 
 
@@ -147,13 +141,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-
-class RecommendRequest(BaseModel):
-    preference: UserPreference
-    limit: int = Field(default=10, ge=1, le=40)
-    client_id: str = Field(default="anonymous", description="游客标识，登录后由 token 决定")
-    semantic: bool = Field(default=False, description="是否启用离线语义排序（默认关闭，行为不变）")
 
 
 class RegisterRequest(BaseModel):
@@ -1025,68 +1012,6 @@ def me(request: Request):
             "is_admin": role == "admin", "role": role}
 
 
-@app.post("/api/recommend", response_model=list[Recommendation])
-def post_recommend(request: Request, payload: RecommendRequest):
-    """根据偏好返回推荐，仅叠加当前身份的历史反馈。
-
-    带有效 token 时身份由 token 决定（请求体 client_id 被忽略）；
-    不带 token 时回退游客标识，保持向后兼容。
-    """
-    client_id = resolve_client_id(request, payload.client_id)
-    listings = load_listings()
-    ranker = SemanticRanker().fit(listings) if payload.semantic else None
-    results = recommend(
-        pref=payload.preference,
-        listings=listings,
-        limit=payload.limit,
-        feedback=load_feedback(client_id),
-        ranker=ranker,
-    )
-    return _recommendations_with_rooms(results)
-
-
-@app.post("/api/recommend-agent", response_model=AgentRecommendation)
-def post_recommend_agent(request: Request, payload: RecommendRequest):
-    """大模型 Agent loop 推荐：思考→工具→观察→再决策，返回完整决策轨迹。
-
-    未配置 LLM_API_KEY 时由启发式策略驱动同一循环（mode=heuristic）；
-    模型调用或输出异常时安全降级到规则推荐（mode=fallback），不返回 500。
-    """
-    client_id = resolve_client_id(request, payload.client_id)
-    try:
-        result = run_agent(
-            pref=payload.preference,
-            listings=load_listings(),
-            feedback=load_feedback(client_id),
-            limit=payload.limit,
-            all_feedback=load_all_feedback(),
-        )
-        result.recommendations = _recommendations_with_rooms(result.recommendations)
-        return result
-    except Exception as exc:  # 兜底：任何意外都不影响推荐可用性
-        return AgentRecommendation(
-            recommendations=_recommendations_with_rooms(recommend(
-                pref=payload.preference,
-                listings=load_listings(),
-                limit=payload.limit,
-                feedback=load_feedback(client_id),
-            )),
-            agent_trace=[
-                {
-                    "round": 0,
-                    "type": "error",
-                    "thought": "Agent 异常，已降级到规则推荐",
-                    "error": str(exc)[:200],
-                }
-            ],
-            llm_used=False,
-            mode="fallback",
-            model="none",
-            rounds=0,
-            fallback=True,
-        )
-
-
 class BookingRequest(BaseModel):
     listing_id: int = Field(gt=0, description="要预订的房源 id")
     check_in: date = Field(description="入住日期 YYYY-MM-DD")
@@ -1497,42 +1422,6 @@ def post_payment_notify(provider: str, payload: NotifyRequest):
     return {"code": "SUCCESS", "payment_no": payload.payment_no, "status": result.get("status")}
 
 
-class ChatRequest(BaseModel):
-    message: str = Field(min_length=1, max_length=1000)
-    session_id: str = Field(default="", description="留空则新建会话")
-    client_id: str = Field(default="anonymous", description="游客标识，登录后由 token 决定")
-
-
-@app.post("/api/chat", response_model=ChatResponse)
-def post_chat(request: Request, payload: ChatRequest):
-    """智能客服：自然语言对话，客服可查房源/余量/反馈但不会替用户预订。"""
-    client_id = resolve_client_id(request, payload.client_id)
-
-    session_id = payload.session_id.strip()
-    if session_id:
-        # 会话归属校验：不允许跨用户读写对话
-        if not session_belongs_to(session_id, client_id):
-            raise HTTPException(status_code=403, detail="会话不存在或无权访问")
-    else:
-        session_id = str(uuid.uuid4())
-        create_chat_session(client_id, session_id)
-
-    history = load_chat_history(session_id)
-    append_chat_message(session_id, "user", payload.message)
-    result = run_chat(payload.message, client_id, history=history, session_id=session_id)
-    append_chat_message(session_id, "assistant", result.reply)
-    return result
-
-
-@app.get("/api/chat/history")
-def get_chat_history(request: Request, session_id: str, client_id: str = "anonymous"):
-    """读取指定会话的对话历史；必须属于当前用户。"""
-    resolved = resolve_client_id(request, client_id)
-    if not session_belongs_to(session_id, resolved):
-        raise HTTPException(status_code=403, detail="会话不存在或无权访问")
-    return {"session_id": session_id, "messages": load_chat_history(session_id)}
-
-
 @app.post("/api/feedback")
 def post_feedback(request: Request, feedback: Feedback):
     """记录反馈；身份以 token 为准，未登录才用请求体 client_id。"""
@@ -1572,6 +1461,9 @@ async def _uploads_nosniff(request: Request, call_next):
         resp.headers["Cache-Control"] = "public, max-age=86400"
     return resp
 
+
+# AI 领域路由（推荐 / Agent / 客服）收口到独立 APIRouter，对外路径逐字不变。
+app.include_router(ai_api.router)
 
 # 即时通讯 HTTP 接口与 WebSocket 通道（必须在静态挂载前注册）
 app.include_router(im.router)

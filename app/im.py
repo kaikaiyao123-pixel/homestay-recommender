@@ -13,6 +13,7 @@ import asyncio
 import json
 import os
 import time
+import uuid
 from collections import deque
 
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
@@ -29,11 +30,81 @@ MAX_MISSED_HEARTBEATS = 3          # 连续 3 次心跳无响应后剔除连接
 # ---------------------------------------------------------------- 连接管理器
 
 class ConnectionManager:
-    """单进程内存连接表；后续横向扩展可替换为 PG LISTEN/NOTIFY 而业务代码不变。"""
+    """连接表：本地内存 + 可选 Redis 跨实例广播（B2）。
+
+    未配置 IM_REDIS_URL 时行为与单进程完全一致（测试零回归）；
+    配置后用 Redis pub/sub 把帧广播到其它 IM 实例，实现多实例横向扩展。
+    """
+
+    REDIS_CHANNEL = "homestay:im:broadcast"
 
     def __init__(self):
         self.channels: dict[str, set[WebSocket]] = {}
         self.meta: dict[WebSocket, dict] = {}
+        self._instance_id = uuid.uuid4().hex
+        self._redis = None
+        self._redis_task: asyncio.Task | None = None
+
+    def _redis_url(self) -> str:
+        return os.getenv("IM_REDIS_URL", "").strip()
+
+    def _get_redis(self):
+        """惰性创建 redis 客户端；无配置或 redis 未安装时返回 None。"""
+        if not self._redis_url():
+            return None
+        if self._redis is None:
+            try:
+                import redis
+                self._redis = redis.Redis.from_url(self._redis_url())
+            except Exception:
+                return None
+        return self._redis
+
+    async def _ensure_listener(self) -> None:
+        """首次跨实例广播时启动订阅后台任务（只启动一次）。"""
+        if self._redis_task is not None:
+            return
+        client = self._get_redis()
+        if client is None:
+            return
+        try:
+            self._redis_task = asyncio.create_task(self._listen_redis())
+        except RuntimeError:
+            pass  # 无运行中的事件循环（同步测试），跳过
+
+    async def _listen_redis(self) -> None:
+        """订阅广播频道，收到其它实例的帧后投递给本进程连接。"""
+        client = self._get_redis()
+        if client is None:
+            return
+        try:
+            pubsub = client.pubsub()
+            pubsub.subscribe(self.REDIS_CHANNEL)
+            loop = asyncio.get_running_loop()
+            while True:
+                message = await loop.run_in_executor(None, pubsub.get_message, True, 1.0)
+                if not message or message.get("type") != "message":
+                    await asyncio.sleep(0.01)
+                    continue
+                try:
+                    envelope = json.loads(message["data"])
+                except Exception:
+                    continue
+                if envelope.get("instance") == self._instance_id:
+                    continue  # 忽略自己发布的，避免重复
+                await self._deliver_local(envelope["conversation_id"], envelope["frame"])
+        except asyncio.CancelledError:
+            return
+        except Exception:
+            return  # Redis 故障不影响本进程本地广播
+
+    async def _deliver_local(self, conversation_id: str, frame: dict, exclude: WebSocket | None = None) -> None:
+        """投递给本进程内该会话与客服工作台的连接。"""
+        targets = set(self.channels.get(conversation_id, ())) | set(self.channels.get(AGENT_CHANNEL, ()))
+        if exclude is not None:
+            targets.discard(exclude)
+        for ws in list(targets):
+            await self.send(ws, frame)
 
     def connect(self, ws: WebSocket, channel: str, identity: dict) -> None:
         self.channels.setdefault(channel, set()).add(ws)
@@ -73,12 +144,28 @@ class ConnectionManager:
             return False
 
     async def broadcast(self, conversation_id: str, frame: dict, exclude: WebSocket | None = None) -> None:
-        """发给该会话的所有连接 + 客服工作台频道（同一 ws 只发一次）。"""
-        targets = set(self.channels.get(conversation_id, ())) | set(self.channels.get(AGENT_CHANNEL, ()))
-        if exclude is not None:
-            targets.discard(exclude)
-        for ws in list(targets):
-            await self.send(ws, frame)
+        """发给该会话的所有连接 + 客服工作台频道（同一 ws 只发一次）。
+
+        本地投递 +（可选）Redis 发布到其它实例。exclude 仅作用于本进程，
+        因为排除通常是为了不回发给触发者（其连接只在本进程）。
+        """
+        await self._deliver_local(conversation_id, frame, exclude=exclude)
+        if not self._redis_url():
+            return
+        await self._ensure_listener()
+        client = self._get_redis()
+        if client is None:
+            return
+        envelope = json.dumps({
+            "instance": self._instance_id,
+            "conversation_id": conversation_id,
+            "frame": frame,
+        }, ensure_ascii=False)
+        try:
+            loop = asyncio.get_running_loop()
+            await loop.run_in_executor(None, client.publish, self.REDIS_CHANNEL, envelope)
+        except Exception:
+            pass  # Redis 故障不影响本地广播
 
     async def presence(self, conversation_id: str) -> None:
         await self.broadcast(conversation_id, {

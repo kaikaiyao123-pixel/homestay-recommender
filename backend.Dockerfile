@@ -13,6 +13,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # 再拷贝应用代码
 COPY app/ ./app/
+COPY services/ ./services/
 COPY frontend/ ./frontend/
 
 EXPOSE 8000

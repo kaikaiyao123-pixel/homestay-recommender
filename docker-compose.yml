@@ -34,6 +34,9 @@ services:
       LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
       LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
       LLM_TIMEOUT: ${LLM_TIMEOUT:-30}
+      # AI 服务模式：embed=本地直连（默认）；remote=转发到独立 ai 服务
+      AI_SERVICE_MODE: ${AI_SERVICE_MODE:-embed}
+      AI_SERVICE_URL: ${AI_SERVICE_URL:-http://ai:8001}
       SERVE_FRONTEND: "0"
       PORT: "8000"
       PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-mock}
@@ -58,6 +61,61 @@ services:
       - "8000"
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+
+  redis:
+    image: redis:7-alpine
+    container_name: homestay-redis
+    restart: unless-stopped
+    command: redis-server --appendonly no
+    # 仅供内网服务间 pub/sub，不映射到宿主机，避免公网暴露
+    expose:
+      - "6379"
+
+  ai:
+    build:
+      context: .
+      dockerfile: backend.Dockerfile
+    container_name: homestay-ai
+    restart: unless-stopped
+    command: ["sh", "-c", "uvicorn services.ai.main:app --host 0.0.0.0 --port 8001"]
+    environment:
+      DATABASE_URL: postgresql+pg8000://${POSTGRES_USER:-homestay}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-homestay}
+      JWT_SECRET: ${JWT_SECRET:?请在 .env 中设置 JWT_SECRET}
+      APP_ENV: ${APP_ENV:-production}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+      LLM_TIMEOUT: ${LLM_TIMEOUT:-30}
+      AI_SERVICE_MODE: "remote"
+    depends_on:
+      db:
+        condition: service_healthy
+    expose:
+      - "8001"
+
+  im:
+    build:
+      context: .
+      dockerfile: backend.Dockerfile
+    container_name: homestay-im
+    restart: unless-stopped
+    command: ["sh", "-c", "uvicorn services.im.main:app --host 0.0.0.0 --port 8002"]
+    environment:
+      DATABASE_URL: postgresql+pg8000://${POSTGRES_USER:-homestay}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-homestay}
+      JWT_SECRET: ${JWT_SECRET:?请在 .env 中设置 JWT_SECRET}
+      APP_ENV: ${APP_ENV:-production}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:${FRONTEND_PORT:-8080}}
+      IM_REDIS_URL: redis://redis:6379/0
+      IM_TICKET_TTL_SECONDS: ${IM_TICKET_TTL_SECONDS:-60}
+      IM_WS_HEARTBEAT_SECONDS: ${IM_WS_HEARTBEAT_SECONDS:-30}
+      IM_RATE_LIMIT: ${IM_RATE_LIMIT:-10}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    expose:
+      - "8002"
 
   frontend:
     build:

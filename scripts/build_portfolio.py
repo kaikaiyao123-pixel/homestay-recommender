@@ -308,7 +308,7 @@ __SECTIONS__
 <li><strong>房源图片与管理后台</strong>：管理员 JWT 角色隔离，独立 <code>admin.html</code> 支持批量上传、封面、排序与删除；纯标准库魔数/尺寸校验（不引入 Pillow 或 multipart 依赖）、服务端 uuid 命名、uploads 命名卷 + nosniff 托管；前台卡片与详情图集无缝回退内联 SVG。</li>
 <li><strong>完整运营后台</strong>：单页多视图（概览 / 房源库存 / 订单 / 支付财务 / 用户权限 / 内容客服 / 设置审计），三级角色 + 用户启停 + 写操作审计日志；房源覆盖表支持编辑与上下架、按夜容量调整、管理员代办与强制退款、运行时配置热更新；趋势图为内联 SVG。</li>
 <li><strong>即时通讯（WebSocket）</strong>：用户与运营真人客服实时双向聊天，一次性票据握手 + Origin 白名单防跨站劫持、心跳重连、<code>client_msg_id</code> 幂等落库再广播、<code>after_id</code> 断线补齐；输入中/已读回执/未读数、限流与停用用户拒绝；<code>admin.html</code> 第八视图工作台支持接单/关闭/回复与审计，AI 智能助手 tab 原样保留；唯一新增依赖 <code>websockets</code>。</li>
-<li><strong>离线语义检索（可插拔）</strong>：字符 n-gram + blake2b 稳定哈希 256 维向量，纯标准库内存余弦 Top-K；SemanticRanker 走现有 Ranker/blend 融入规则分、不越硬约束；Agent 与客服新增 semantic_search 工具，20 条自然语言 query 评测集 Top-1 100%；在线 embedding 可插拔预留，不引入向量库依赖。</li>
+<li><strong>离线语义检索（可插拔）</strong>：字符 n-gram + blake2b 稳定哈希 256 维向量，纯标准库内存余弦 Top-K；SemanticRanker 走现有 Ranker/blend 融入规则分、不越硬约束。<strong>P1 默认路径激活语义</strong>：无明确目的地 + 描述性偏好词时客服/Agent 主动调用 semantic_search（有目的地仍走精确检索），回答带 <code>[房源id]</code> 引用、id 只来自工具观察、伪造一律剥离，前端用 DOM 节点安全渲染成可点击链接（不拼 innerHTML）；20 条自然语言 query 评测集 Top-1 100%；在线 embedding 与 DB 缓存作为 P2 预留，不引入向量库依赖。</li>
 <li><strong>多端原生接入（Android / iOS / PWA）</strong>：契约先行——从 OpenAPI 导出 64 路径 + IM 帧协议，双端 Path 常量逐字对齐；Android Kotlin/Compose 与 iOS Swift/SwiftUI 同构实现 Bearer/401、Keystore/Keychain 凭证安全、原生 WebSocket 握手与重连、深链；地图/收银台/后台用 WebView 复用 Web 页；PWA 离线安装。24 项自检含反向注入防契约漂移（编译与真机验收标注为前置条件）。</li>
 <li><strong>大模型智能客服</strong>：悬浮图标发起自然语言对话，客服通过只读工具查询实时房源与余量后给方案；会话按用户隔离、防 Prompt 注入、无密钥离线降级。</li>
 <li><strong>健壮性设计</strong>：预算区间校验、目的地硬约束、冷启动降级、得分裁剪至百分制。</li>
@@ -351,7 +351,7 @@ __SECTIONS__
     bodies["quality"] = """
 <p>__N_TESTS__ 项自动化测试的分布如下（数据来自实际 pytest 收集结果）：</p>
 """ + bars_svg + """
-<p>覆盖数据模型校验、推荐算法边界、API 契约、JWT 认证与用户隔离、反馈幂等、模型层、大模型客户端（mock HTTP 验证真实请求结构）、Agent Loop 轮数上限与降级路径、库存并发抢房（多线程 + HTTP 双层验证不超卖）、在线支付（下单锁库存、Mock 收银台成功/失败/重试、幂等、回调验签与金额校验、超时释放、退款、支付与取消并发竞态）、地图找房（GCJ-02 坐标合法性、视野/标签/价格过滤、按日期余量、参数校验与合规自检）、智能客服（工具调用、会话隔离、Prompt 注入防护、离线降级）、房源图片上传（魔数与尺寸校验、批量上传、越权矩阵、封面/排序/删除、静态托管 nosniff）与管理后台页面自检、运营后台（角色矩阵、审计日志、房源覆盖层、库存容量边界、管理员代办与退款幂等、指标对账、设置运行时生效）、即时通讯（票据/Origin/双连接实时/幂等与补齐/限流/越权/审计）、多端接入（双端路径常量与 OpenAPI 逐字一致、IM 帧协议、Keystore/Keychain 凭证安全、深链与 PWA、Xcode 工程完整性及反向注入）、语义检索（哈希向量确定性/L2、20 条 query Top-1 与 recall@5、缓存失效、不越硬约束、反向注入）、前端自检与 CI 配置自检。反滥用断言会自动比对 README 声明的测试数与 commit 数，一旦不同步即失败。</p>
+<p>覆盖数据模型校验、推荐算法边界、API 契约、JWT 认证与用户隔离、反馈幂等、模型层、大模型客户端（mock HTTP 验证真实请求结构）、Agent Loop 轮数上限与降级路径、库存并发抢房（多线程 + HTTP 双层验证不超卖）、在线支付（下单锁库存、Mock 收银台成功/失败/重试、幂等、回调验签与金额校验、超时释放、退款、支付与取消并发竞态）、地图找房（GCJ-02 坐标合法性、视野/标签/价格过滤、按日期余量、参数校验与合规自检）、智能客服（工具调用、会话隔离、Prompt 注入防护、离线降级）、房源图片上传（魔数与尺寸校验、批量上传、越权矩阵、封面/排序/删除、静态托管 nosniff）与管理后台页面自检、运营后台（角色矩阵、审计日志、房源覆盖层、库存容量边界、管理员代办与退款幂等、指标对账、设置运行时生效）、即时通讯（票据/Origin/双连接实时/幂等与补齐/限流/越权/审计）、多端接入（双端路径常量与 OpenAPI 逐字一致、IM 帧协议、Keystore/Keychain 凭证安全、深链与 PWA、Xcode 工程完整性及反向注入）、语义检索（哈希向量确定性/L2、20 条 query Top-1 与 recall@5、缓存失效、不越硬约束、语义意图分流、引用 id 合法性与伪造剥离、提示词注入防护、前端链接安全渲染与反向注入）、前端自检与 CI 配置自检。反滥用断言会自动比对 README 声明的测试数与 commit 数，一旦不同步即失败。</p>
 """
 
     bodies["evidence"] = """
@@ -486,6 +486,7 @@ def check(doc: str) -> list[str]:
         "data:image/png;base64,", "pytest tests/ -q", "房源图片与管理后台", "完整运营后台", "即时通讯（WebSocket）",
         "多端原生接入", "Android / iOS / PWA", "契约先行", "WebView 复用",
         "离线语义检索", "semantic_search", "评测集", "不越硬约束",
+        "P1 默认路径激活语义", "[房源id]", "伪造一律剥离",  # RAG P1 能力不可缺失
         "UI 设计方案", "现代简约", "移动端优先",  # UI 设计作品入口不可缺失
         "角色化主页路由", "homeForRole",  # 角色路由能力不可缺失
         'href="design/index.html"', 'href="design/user-app.html"',  # 设计原型相对链接

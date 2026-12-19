@@ -86,7 +86,10 @@ services:
       LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
       LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
       LLM_TIMEOUT: ${LLM_TIMEOUT:-30}
-      AI_SERVICE_MODE: "remote"
+      # AI 服务是终点：embed 模式本地直连，避免 remote 自转发到 http://ai:8001 造成循环。
+      # 是否启用本服务由网关分流决定，不再依赖 backend 的 AI_SERVICE_MODE=remote。
+      AI_SERVICE_MODE: "embed"
+      SERVE_FRONTEND: "0"
     depends_on:
       db:
         condition: service_healthy
@@ -117,6 +120,83 @@ services:
     expose:
       - "8002"
 
+  # ---- 方案 C-1：交易领域服务（订单/预订/支付/库存强一致组单事务）----
+  transaction:
+    build:
+      context: .
+      dockerfile: backend.Dockerfile
+    container_name: homestay-transaction
+    restart: unless-stopped
+    command: ["sh", "-c", "uvicorn services.transaction.main:app --host 0.0.0.0 --port 8003"]
+    environment:
+      DATABASE_URL: postgresql+pg8000://${POSTGRES_USER:-homestay}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-homestay}
+      JWT_SECRET: ${JWT_SECRET:?请在 .env 中设置 JWT_SECRET}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:${FRONTEND_PORT:-8080}}
+      APP_ENV: ${APP_ENV:-production}
+      COOKIE_SECURE: ${COOKIE_SECURE:-0}
+      SERVE_FRONTEND: "0"
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-mock}
+      PAYMENT_TIMEOUT_MINUTES: ${PAYMENT_TIMEOUT_MINUTES:-15}
+      PAYMENT_CURRENCY: ${PAYMENT_CURRENCY:-CNY}
+      MOCK_PAYMENT_SECRET: ${MOCK_PAYMENT_SECRET:-homestay-mock-pay-secret}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      UPLOAD_DIR: /app/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - uploads:/app/uploads
+    expose:
+      - "8003"
+
+  # ---- 方案 C-2：房源领域服务 ----
+  listing:
+    build:
+      context: .
+      dockerfile: backend.Dockerfile
+    container_name: homestay-listing
+    restart: unless-stopped
+    command: ["sh", "-c", "uvicorn services.listing.main:app --host 0.0.0.0 --port 8004"]
+    environment:
+      DATABASE_URL: postgresql+pg8000://${POSTGRES_USER:-homestay}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-homestay}
+      JWT_SECRET: ${JWT_SECRET:?请在 .env 中设置 JWT_SECRET}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:${FRONTEND_PORT:-8080}}
+      APP_ENV: ${APP_ENV:-production}
+      COOKIE_SECURE: ${COOKIE_SECURE:-0}
+      SERVE_FRONTEND: "0"
+      UPLOAD_DIR: /app/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - uploads:/app/uploads
+    expose:
+      - "8004"
+
+  # ---- 方案 C-2：用户领域服务 ----
+  user:
+    build:
+      context: .
+      dockerfile: backend.Dockerfile
+    container_name: homestay-user
+    restart: unless-stopped
+    command: ["sh", "-c", "uvicorn services.user.main:app --host 0.0.0.0 --port 8005"]
+    environment:
+      DATABASE_URL: postgresql+pg8000://${POSTGRES_USER:-homestay}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-homestay}
+      JWT_SECRET: ${JWT_SECRET:?请在 .env 中设置 JWT_SECRET}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:${FRONTEND_PORT:-8080}}
+      APP_ENV: ${APP_ENV:-production}
+      COOKIE_SECURE: ${COOKIE_SECURE:-0}
+      SERVE_FRONTEND: "0"
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    expose:
+      - "8005"
+
   frontend:
     build:
       context: ./frontend
@@ -131,9 +211,28 @@ services:
       # 即时通讯 WebSocket 地址：默认同源 /api/im/ws（Nginx Upgrade 反代到 backend）
       WS_BASE_URL: ${WS_BASE_URL:-/api/im/ws}
     depends_on:
-      - backend
+      - gateway
     ports:
       - "${FRONTEND_PORT:-8080}:80"
+
+  # ---- 方案 C-3：API 网关（Nginx 前置，按领域前缀分流）----
+  # 对外不直接暴露：浏览器/App 经 frontend 的同源 /api/ 反代进入网关；
+  # 如需直连调试可按需映射 127.0.0.1，默认只内网 expose。
+  gateway:
+    build:
+      context: ./gateway
+      dockerfile: Dockerfile
+    container_name: homestay-gateway
+    restart: unless-stopped
+    depends_on:
+      - backend
+      - ai
+      - im
+      - transaction
+      - listing
+      - user
+    expose:
+      - "80"
 
 volumes:
   pgdata:

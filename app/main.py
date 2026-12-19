@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
@@ -120,6 +120,11 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="民宿房源智能推荐系统", version="0.1.0", lifespan=lifespan)
+
+# C-0: 领域路由边界（对外路径逐字不变，仅分组挂载）
+user_router = APIRouter()
+listing_router = APIRouter()
+transaction_router = APIRouter()
 
 # 前后端分离：允许的前端来源由 CORS_ORIGINS 配置（逗号分隔）。
 # 未设置时保留 ["*"]，兼容本地单端口启动与开发调试；生产应显式配置具体域名。
@@ -302,7 +307,7 @@ def health():
     return {"status": "ok", "message": "民宿房源智能推荐系统 API"}
 
 
-@app.get("/api/listings", response_model=list[Listing])
+@listing_router.get("/api/listings", response_model=list[Listing])
 def list_listings(destination: str = "", tag: str = ""):
     """房源列表，可按目的地或标签筛选。"""
     results = load_listings()
@@ -313,7 +318,7 @@ def list_listings(destination: str = "", tag: str = ""):
     return _with_rooms(results)
 
 
-@app.get("/api/listings/{listing_id}", response_model=Listing)
+@listing_router.get("/api/listings/{listing_id}", response_model=Listing)
 def get_listing(listing_id: int):
     """房源详情。"""
     listing = get_listing_by_id(listing_id)
@@ -332,7 +337,7 @@ def get_listing(listing_id: int):
     return listing
 
 
-@app.get("/api/listings/{listing_id}/images")
+@listing_router.get("/api/listings/{listing_id}/images")
 def get_listing_images(listing_id: int):
     """公开只读：房源图片列表（按展示顺序，含封面标记）。"""
     if get_listing_by_id(listing_id) is None:
@@ -340,7 +345,7 @@ def get_listing_images(listing_id: int):
     return {"listing_id": listing_id, "items": list_listing_images(listing_id)}
 
 
-@app.get("/api/listings/{listing_id}/calendar")
+@listing_router.get("/api/listings/{listing_id}/calendar")
 def get_listing_calendar(
     listing_id: int,
     start: date | None = Query(default=None, alias="from"),
@@ -364,7 +369,7 @@ def get_listing_calendar(
     }
 
 
-@app.get("/api/listings/{listing_id}/availability")
+@listing_router.get("/api/listings/{listing_id}/availability")
 def get_listing_availability(
     listing_id: int,
     check_in: date,
@@ -398,7 +403,7 @@ def get_listing_availability(
     }
 
 
-@app.get("/api/map/listings")
+@listing_router.get("/api/map/listings")
 def map_listings(
     destination: str = "",
     tags: str = "",
@@ -482,7 +487,7 @@ def map_listings(
 
 # ---------------------------------------------------------------- 管理后台：房源图片
 
-@app.get("/api/admin/listings")
+@listing_router.get("/api/admin/listings")
 def admin_listings(admin=Depends(require_viewer)):
     """后台房源列表：含下架房源、图片数、封面、覆盖状态与今日余量。"""
     from app.database import get_available_rooms as _avail
@@ -515,14 +520,14 @@ def admin_listings(admin=Depends(require_viewer)):
     return {"count": len(out), "items": out}
 
 
-@app.get("/api/admin/listings/{listing_id}/images")
+@listing_router.get("/api/admin/listings/{listing_id}/images")
 def admin_listing_images(listing_id: int, admin=Depends(require_viewer)):
     if get_listing_by_id(listing_id) is None:
         raise HTTPException(status_code=404, detail="房源不存在")
     return {"listing_id": listing_id, "items": list_listing_images(listing_id)}
 
 
-@app.post("/api/admin/listings/{listing_id}/images", status_code=201)
+@listing_router.post("/api/admin/listings/{listing_id}/images", status_code=201)
 async def admin_upload_images(listing_id: int, request: Request, admin=Depends(require_operator)):
     """一次上传多张图片：魔数+结构校验 → 服务端命名落盘 → 写库；失败不残留文件。"""
     if get_listing_by_id(listing_id) is None:
@@ -578,7 +583,7 @@ class ImagePatchRequest(BaseModel):
     is_cover: bool = False
 
 
-@app.patch("/api/admin/images/{image_id}")
+@listing_router.patch("/api/admin/images/{image_id}")
 def admin_patch_image(image_id: int, payload: ImagePatchRequest, request: Request, admin=Depends(require_operator)):
     """设为封面（同房源其它图片自动取消封面）。"""
     if payload.is_cover:
@@ -595,7 +600,7 @@ class ImageOrderRequest(BaseModel):
     ids: list[int]
 
 
-@app.put("/api/admin/listings/{listing_id}/images/order")
+@listing_router.put("/api/admin/listings/{listing_id}/images/order")
 def admin_reorder_images(listing_id: int, payload: ImageOrderRequest, request: Request, admin=Depends(require_operator)):
     if not reorder_listing_images(listing_id, payload.ids):
         raise HTTPException(status_code=422, detail="排序列表必须包含该房源的全部图片")
@@ -604,7 +609,7 @@ def admin_reorder_images(listing_id: int, payload: ImageOrderRequest, request: R
     return {"status": "ok", "items": list_listing_images(listing_id)}
 
 
-@app.delete("/api/admin/images/{image_id}")
+@listing_router.delete("/api/admin/images/{image_id}")
 def admin_delete_image(image_id: int, request: Request, admin=Depends(require_operator)):
     """删除图片记录与磁盘文件；删除封面后自动顺延下一张。"""
     rec = delete_listing_image(image_id)
@@ -617,13 +622,13 @@ def admin_delete_image(image_id: int, request: Request, admin=Depends(require_op
 
 # ---------------------------------------------------------------- 运营后台：全局视图
 
-@app.get("/api/admin/overview")
+@listing_router.get("/api/admin/overview")
 def ops_overview(admin=Depends(require_viewer)):
     """核心运营指标（与用户侧同一惰性状态扫描口径）。"""
     return admin_overview()
 
 
-@app.get("/api/admin/trends")
+@listing_router.get("/api/admin/trends")
 def ops_trends(days: int = 14, admin=Depends(require_viewer)):
     """每日趋势：新增订单 / 支付成功 / 取消 / 营收。"""
     if not 1 <= days <= 90:
@@ -631,7 +636,7 @@ def ops_trends(days: int = 14, admin=Depends(require_viewer)):
     return {"days": days, "items": admin_trends(days)}
 
 
-@app.get("/api/admin/alerts")
+@listing_router.get("/api/admin/alerts")
 def ops_alerts(admin=Depends(require_viewer)):
     """运营待办：超时、今日入住、待退房、售罄、异常支付。"""
     return admin_alerts()
@@ -650,7 +655,7 @@ class ListingPatchRequest(BaseModel):
     lng: float | None = Field(default=None, ge=-180, le=180)
 
 
-@app.patch("/api/admin/listings/{listing_id}")
+@listing_router.patch("/api/admin/listings/{listing_id}")
 def ops_patch_listing(listing_id: int, payload: ListingPatchRequest, request: Request,
                       admin=Depends(require_operator)):
     """编辑房源基础信息，写入覆盖表；旧订单仍用下单时的价格快照。"""
@@ -667,7 +672,7 @@ def ops_patch_listing(listing_id: int, payload: ListingPatchRequest, request: Re
     return {"status": "ok", "listing_id": listing_id, "override": rec}
 
 
-@app.post("/api/admin/listings/{listing_id}/online")
+@listing_router.post("/api/admin/listings/{listing_id}/online")
 def ops_listing_online(listing_id: int, request: Request, admin=Depends(require_operator)):
     if get_listing_by_id(listing_id) is None:
         raise HTTPException(status_code=404, detail="房源不存在")
@@ -676,7 +681,7 @@ def ops_listing_online(listing_id: int, request: Request, admin=Depends(require_
     return {"status": "ok", "is_online": rec["is_online"]}
 
 
-@app.post("/api/admin/listings/{listing_id}/offline")
+@listing_router.post("/api/admin/listings/{listing_id}/offline")
 def ops_listing_offline(listing_id: int, request: Request, admin=Depends(require_operator)):
     if get_listing_by_id(listing_id) is None:
         raise HTTPException(status_code=404, detail="房源不存在")
@@ -685,7 +690,7 @@ def ops_listing_offline(listing_id: int, request: Request, admin=Depends(require
     return {"status": "ok", "is_online": rec["is_online"]}
 
 
-@app.get("/api/admin/listings/{listing_id}/inventory")
+@listing_router.get("/api/admin/listings/{listing_id}/inventory")
 def ops_inventory(listing_id: int, date_from: str = "", date_to: str = "",
                   admin=Depends(require_viewer)):
     """按夜库存日历；缺省展示今天起 14 天。"""
@@ -708,7 +713,7 @@ class InventoryPutRequest(BaseModel):
     total_rooms: int = Field(ge=1, le=50)
 
 
-@app.put("/api/admin/listings/{listing_id}/inventory")
+@listing_router.put("/api/admin/listings/{listing_id}/inventory")
 def ops_update_inventory(listing_id: int, payload: InventoryPutRequest, request: Request,
                          admin=Depends(require_operator)):
     """批量调整容量；低于已占用的值返回 409，避免破坏超卖保证。"""
@@ -732,7 +737,7 @@ def ops_update_inventory(listing_id: int, payload: InventoryPutRequest, request:
     return {"status": "ok", "items": get_inventory_admin(listing_id, start, end + timedelta(days=1))}
 
 
-@app.get("/api/admin/orders")
+@transaction_router.get("/api/admin/orders")
 def ops_orders(limit: int = 20, offset: int = 0, status: str = "", listing_id: int | None = None,
                keyword: str = "", date_from: str = "", date_to: str = "",
                payment_status: str = "", admin=Depends(require_viewer)):
@@ -746,7 +751,7 @@ def ops_orders(limit: int = 20, offset: int = 0, status: str = "", listing_id: i
     return {"total": total, "limit": limit, "offset": offset, "items": items}
 
 
-@app.get("/api/admin/orders/{order_id}")
+@transaction_router.get("/api/admin/orders/{order_id}")
 def ops_order_detail(order_id: int, admin=Depends(require_viewer)):
     """订单详情：时间线 + 支付事件 + 占用夜晚。"""
     data = admin_order_detail(order_id)
@@ -760,7 +765,7 @@ class OrderActionRequest(BaseModel):
     reason: str = ""
 
 
-@app.post("/api/admin/orders/{order_id}/action")
+@transaction_router.post("/api/admin/orders/{order_id}/action")
 def ops_order_action(order_id: int, payload: OrderActionRequest, request: Request,
                      admin=Depends(require_operator)):
     """管理员代办：复用用户侧状态机与事务，事件记录真实操作人。"""
@@ -777,7 +782,7 @@ def ops_order_action(order_id: int, payload: OrderActionRequest, request: Reques
     return {"status": "ok", "action": payload.action, "order_id": order_id, "result": result}
 
 
-@app.get("/api/admin/payments")
+@transaction_router.get("/api/admin/payments")
 def ops_payments(limit: int = 20, offset: int = 0, status: str = "", keyword: str = "",
                  admin=Depends(require_viewer)):
     if status and status not in PAYMENT_STATUSES:
@@ -786,12 +791,12 @@ def ops_payments(limit: int = 20, offset: int = 0, status: str = "", keyword: st
     return {"total": total, "limit": limit, "offset": offset, "items": items}
 
 
-@app.get("/api/admin/finance/summary")
+@transaction_router.get("/api/admin/finance/summary")
 def ops_finance(admin=Depends(require_viewer)):
     return admin_finance_summary()
 
 
-@app.get("/api/admin/users")
+@user_router.get("/api/admin/users")
 def ops_users(limit: int = 50, offset: int = 0, keyword: str = "", role: str = "",
               admin=Depends(require_admin)):
     if role and role not in ROLES:
@@ -805,7 +810,7 @@ class UserPatchRequest(BaseModel):
     is_active: bool | None = None
 
 
-@app.patch("/api/admin/users/{user_id}")
+@user_router.patch("/api/admin/users/{user_id}")
 def ops_patch_user(user_id: int, payload: UserPatchRequest, request: Request,
                    admin=Depends(require_admin)):
     """改角色/启停；禁止停用自己、禁止降级或停用最后一个管理员。"""
@@ -826,24 +831,24 @@ def ops_patch_user(user_id: int, payload: UserPatchRequest, request: Request,
     return {"status": "ok", "user": updated["after"]}
 
 
-@app.get("/api/admin/feedback")
+@user_router.get("/api/admin/feedback")
 def ops_feedback(limit: int = 50, offset: int = 0, admin=Depends(require_viewer)):
     total, items = admin_list_feedback(limit=limit, offset=offset)
     return {"total": total, "items": items}
 
 
-@app.get("/api/admin/chat/sessions")
+@user_router.get("/api/admin/chat/sessions")
 def ops_chat_sessions(limit: int = 50, offset: int = 0, admin=Depends(require_viewer)):
     total, items = admin_list_chat_sessions(limit=limit, offset=offset)
     return {"total": total, "items": items}
 
 
-@app.get("/api/admin/chat/sessions/{session_id}/messages")
+@user_router.get("/api/admin/chat/sessions/{session_id}/messages")
 def ops_chat_messages(session_id: str, limit: int = 100, admin=Depends(require_viewer)):
     return {"session_id": session_id, "items": admin_chat_messages(session_id, limit=limit)}
 
 
-@app.get("/api/admin/settings")
+@user_router.get("/api/admin/settings")
 def ops_settings(admin=Depends(require_viewer)):
     return {"items": get_settings(), "keys": list(SETTING_KEYS)}
 
@@ -853,7 +858,7 @@ class SettingPatchRequest(BaseModel):
     value: str
 
 
-@app.patch("/api/admin/settings")
+@user_router.patch("/api/admin/settings")
 def ops_patch_setting(payload: SettingPatchRequest, request: Request,
                       admin=Depends(require_admin)):
     """运行时配置：只允许白名单 key，写入后立即覆盖内存常量。"""
@@ -865,7 +870,7 @@ def ops_patch_setting(payload: SettingPatchRequest, request: Request,
     return {"status": "ok", "items": get_settings()}
 
 
-@app.get("/api/admin/audit-log")
+@user_router.get("/api/admin/audit-log")
 def ops_audit_log(limit: int = 50, offset: int = 0, action: str = "",
                   actor_id: int | None = None, admin=Depends(require_admin)):
     total, rows = list_audit_log(limit=limit, offset=offset, action=action, actor_id=actor_id)
@@ -888,7 +893,7 @@ class DeviceUnregisterRequest(BaseModel):
     token: str = Field(min_length=8, max_length=512)
 
 
-@app.get("/api/mobile/config")
+@user_router.get("/api/mobile/config")
 def mobile_config():
     """原生端启动配置：只读、可匿名；地图与收银台由 WebView 复用现有页面。
 
@@ -919,7 +924,7 @@ def mobile_config():
     }
 
 
-@app.post("/api/mobile/device")
+@user_router.post("/api/mobile/device")
 def mobile_device_register(request: Request, payload: DeviceRegisterRequest):
     """登记设备推送 token；需登录，token 与本人身份绑定。"""
     identity = current_identity(request, "")
@@ -932,7 +937,7 @@ def mobile_device_register(request: Request, payload: DeviceRegisterRequest):
         raise HTTPException(status_code=422, detail=str(exc))
 
 
-@app.delete("/api/mobile/device")
+@user_router.delete("/api/mobile/device")
 def mobile_device_unregister(request: Request, payload: DeviceUnregisterRequest):
     """解绑设备 token（幂等）；需登录。"""
     identity = current_identity(request, "")
@@ -941,12 +946,12 @@ def mobile_device_unregister(request: Request, payload: DeviceUnregisterRequest)
     return unregister_device_token(payload.platform, payload.token)
 
 
-@app.get("/api/tags")
+@listing_router.get("/api/tags")
 def get_tags():
     return {"tags": TAGS}
 
 
-@app.get("/api/destinations")
+@listing_router.get("/api/destinations")
 def get_destinations():
     return {"destinations": DESTINATIONS}
 
@@ -968,7 +973,7 @@ def _migration_source(request: Request, body_guest_id: str) -> str:
     return candidate
 
 
-@app.post("/api/register", response_model=TokenResponse)
+@user_router.post("/api/register", response_model=TokenResponse)
 def register(request: Request, payload: RegisterRequest):
     """注册并登录：创建用户、迁移游客反馈、签发 JWT。"""
     uid = create_user(payload.username, auth.hash_password(payload.password))
@@ -984,7 +989,7 @@ def register(request: Request, payload: RegisterRequest):
     )
 
 
-@app.post("/api/login", response_model=TokenResponse)
+@user_router.post("/api/login", response_model=TokenResponse)
 def login(request: Request, payload: LoginRequest):
     """校验密码、迁移游客反馈、签发 JWT；失败统一返回 401。"""
     row = get_user_by_name(payload.username)
@@ -1001,7 +1006,7 @@ def login(request: Request, payload: LoginRequest):
     )
 
 
-@app.get("/api/me")
+@user_router.get("/api/me")
 def me(request: Request):
     """返回当前凭证对应的登录身份（前端恢复登录态用）。游客凭证不算登录。"""
     identity = current_identity(request, "")
@@ -1051,7 +1056,7 @@ class BookingResponse(BaseModel):
     pay_url: str = ""
 
 
-@app.post("/api/bookings", response_model=BookingResponse, status_code=201)
+@transaction_router.post("/api/bookings", response_model=BookingResponse, status_code=201)
 def post_booking(request: Request, payload: BookingRequest):
     """多日预订：按夜原子扣减库存并创建待支付订单与支付单（超时未支付自动释放）。
 
@@ -1093,7 +1098,7 @@ def post_booking(request: Request, payload: BookingRequest):
     )
 
 
-@app.get("/api/bookings/count")
+@transaction_router.get("/api/bookings/count")
 def get_bookings_count(listing_id: int | None = None):
     """预订流水条数（运营/验收用）。"""
     return {"count": count_bookings(listing_id)}
@@ -1146,7 +1151,7 @@ def _order_item_from_row(row: dict) -> OrderItem:
     )
 
 
-@app.get("/api/orders", response_model=OrderListResponse)
+@transaction_router.get("/api/orders", response_model=OrderListResponse)
 def get_orders(
     request: Request,
     limit: int = 20,
@@ -1181,7 +1186,7 @@ def get_orders(
     )
 
 
-@app.get("/api/orders/stats", response_model=OrderStatsResponse)
+@transaction_router.get("/api/orders/stats", response_model=OrderStatsResponse)
 def get_order_stats(request: Request, client_id: str = ""):
     """当前身份的订单统计：有效订单数与累计消费（取消与待支付订单不计入）。"""
     expire_unpaid_bookings()
@@ -1191,7 +1196,7 @@ def get_order_stats(request: Request, client_id: str = ""):
     return OrderStatsResponse(total_orders=total_orders, total_spent=total_spent)
 
 
-@app.get("/api/orders/{order_id}", response_model=OrderDetailResponse)
+@transaction_router.get("/api/orders/{order_id}", response_model=OrderDetailResponse)
 def get_order(order_id: int, request: Request, client_id: str = ""):
     """订单详情 + 状态时间线 + 支付事件；非本人返回 404。"""
     expire_unpaid_bookings()
@@ -1233,7 +1238,7 @@ class CancelRequest(BaseModel):
     reason: str = Field(default="", max_length=200)
 
 
-@app.post("/api/orders/{order_id}/check-in", response_model=OrderActionResponse)
+@transaction_router.post("/api/orders/{order_id}/check-in", response_model=OrderActionResponse)
 def post_check_in(order_id: int, request: Request, client_id: str = ""):
     """办理入住：仅订单本人，入住日当天至离店日前。"""
     identity = current_identity(request, client_id)
@@ -1243,7 +1248,7 @@ def post_check_in(order_id: int, request: Request, client_id: str = ""):
     return OrderActionResponse(status=result["status"], id=order_id, message="入住成功")
 
 
-@app.post("/api/orders/{order_id}/check-out", response_model=OrderActionResponse)
+@transaction_router.post("/api/orders/{order_id}/check-out", response_model=OrderActionResponse)
 def post_check_out(order_id: int, request: Request, client_id: str = ""):
     """办理退房：仅订单本人，已入住状态；支持提前退房并释放剩余夜库存。"""
     identity = current_identity(request, client_id)
@@ -1253,7 +1258,7 @@ def post_check_out(order_id: int, request: Request, client_id: str = ""):
     return OrderActionResponse(status=result["status"], id=order_id, message="退房成功")
 
 
-@app.post("/api/orders/{order_id}/cancel", response_model=OrderActionResponse)
+@transaction_router.post("/api/orders/{order_id}/cancel", response_model=OrderActionResponse)
 def post_cancel(
     order_id: int,
     request: Request,
@@ -1336,7 +1341,7 @@ def _payment_response(data: dict, message: str = "") -> PaymentResponse:
     )
 
 
-@app.get("/api/payments/{payment_no}", response_model=PaymentResponse)
+@transaction_router.get("/api/payments/{payment_no}", response_model=PaymentResponse)
 def get_payment_status(payment_no: str, request: Request, client_id: str = ""):
     """查询支付单状态（收银台轮询）；仅本人，非本人返回 404。"""
     identity = current_identity(request, client_id)
@@ -1350,7 +1355,7 @@ class PayRequest(BaseModel):
     result: str = Field(default="success", description="模拟支付结果：success / fail")
 
 
-@app.post("/api/payments/{payment_no}/pay", response_model=PaymentResponse)
+@transaction_router.post("/api/payments/{payment_no}/pay", response_model=PaymentResponse)
 def post_mock_pay(
     payment_no: str,
     request: Request,
@@ -1385,7 +1390,7 @@ class NotifyRequest(BaseModel):
     sign: str = ""
 
 
-@app.post("/api/payments/notify/{provider}")
+@transaction_router.post("/api/payments/notify/{provider}")
 def post_payment_notify(provider: str, payload: NotifyRequest):
     """支付网关异步回调入口：验签 -> 校验金额 -> 幂等应用结果；无需 JWT。
 
@@ -1422,7 +1427,7 @@ def post_payment_notify(provider: str, payload: NotifyRequest):
     return {"code": "SUCCESS", "payment_no": payload.payment_no, "status": result.get("status")}
 
 
-@app.post("/api/feedback")
+@user_router.post("/api/feedback")
 def post_feedback(request: Request, feedback: Feedback):
     """记录反馈；身份以 token 为准，未登录才用请求体 client_id。"""
     if not Feedback.is_valid_action(feedback.action):
@@ -1435,7 +1440,7 @@ def post_feedback(request: Request, feedback: Feedback):
     }
 
 
-@app.get("/api/feedback", response_model=list[Feedback])
+@user_router.get("/api/feedback", response_model=list[Feedback])
 def list_feedback(request: Request, client_id: str = "anonymous"):
     """查看当前身份的反馈；带 token 时以 token 为准。"""
     return load_feedback(resolve_client_id(request, client_id))
@@ -1461,6 +1466,11 @@ async def _uploads_nosniff(request: Request, call_next):
         resp.headers["Cache-Control"] = "public, max-age=86400"
     return resp
 
+
+# C-0: 领域 router 挂载到聚合 app（对外路径逐字不变）
+app.include_router(user_router)
+app.include_router(listing_router)
+app.include_router(transaction_router)
 
 # AI 领域路由（推荐 / Agent / 客服）收口到独立 APIRouter，对外路径逐字不变。
 app.include_router(ai_api.router)

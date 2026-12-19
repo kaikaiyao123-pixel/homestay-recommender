@@ -184,7 +184,8 @@ def test_im_deploy_config_and_dependency():
     assert "proxy_set_header Upgrade $http_upgrade" in nginx
     assert 'proxy_set_header Connection "upgrade"' in nginx
     assert "proxy_buffering off" in nginx
-    assert "http://backend:8000/api/im/ws" in nginx
+    # C-3：WebSocket 上游从 backend 改为 API 网关（网关再分流到 im 服务）
+    assert "http://gateway:80/api/im/ws" in nginx
     config = (root / "frontend" / "config.js").read_text(encoding="utf-8")
     assert "window.__WS_BASE__ = ''" in config
     entry = (root / "frontend" / "docker-entrypoint.sh").read_text(encoding="utf-8")

@@ -316,7 +316,7 @@ __SECTIONS__
 <li><strong>双后端数据层</strong>：SQLAlchemy Core 统一 SQL，SQLite（本地/测试）与 PostgreSQL（生产）无缝切换，用例全覆盖。</li>
 <li><strong>零依赖前端</strong>：原生 HTML/CSS/JS 单页，卡片插画为内联 SVG，无需构建步骤。</li>
 <li><strong>角色化主页路由</strong>：四级角色（user / viewer / operator / admin）登录后进入不同主页——普通用户进用户端，运营角色进后台并按 canWrite/canAdmin 分级可见；config.js 提供唯一映射 homeForRole，越权访问地址栏自动回退本人主页，管理员可从后台「预览用户端」进入，首屏防闪烁带超时兜底。</li>
-<li><strong>微服务渐进拆分（A→B）</strong>：AI 领域路由收口为独立 APIRouter（交易链路不动、openapi 与移动端契约逐字不变）；可独立部署的 AI 服务（<code>AI_SERVICE_MODE</code> 的 embed/remote 双模式，内网 HTTP 转发 + 共享 JWT 本地验签）与 IM 服务（Redis pub/sub 跨实例广播、实例 ID 防回环）；docker-compose 编排 db + redis + backend + ai + im + frontend，默认模式保持单端口兼容。15 项拆分自检含契约零漂移与反向注入。</li>
+<li><strong>微服务渐进拆分（A→B→C）</strong>：AI 领域路由收口为独立 APIRouter（交易链路不动、openapi 与移动端契约逐字不变）；可独立部署的 AI 服务（<code>AI_SERVICE_MODE</code> 的 embed/remote 双模式，内网 HTTP 转发 + 共享 JWT 本地验签）与 IM 服务（Redis pub/sub 跨实例广播、实例 ID 防回环）；方案 C 把剩余路由切为 user/listing/transaction 三个领域 APIRouter（只换挂载、函数体一字不动，64 paths 契约零漂移），新增三个领域服务与 Nginx API 网关（按领域前缀分流、透传身份头、WebSocket 独立 Upgrade）——强一致组（库存/订单/支付 6 表）内聚在 transaction-svc 单事务，不引入跨服务 Saga，网关未匹配路径兜底聚合 app 作回退。docker-compose 编排 db + redis + backend + ai + im + transaction + listing + user + gateway + frontend 十服务，默认保持单端口兼容。领域路由 / 独立服务 / 网关自检含契约零漂移与反向注入。</li>
 <li><strong>CI 保障</strong>：GitHub Actions 在 Python 3.11/3.12/3.13 三个版本自动运行测试。</li>
 <li><strong>工程闭环</strong>：每个功能模块独立 commit 并配套测试；README 测试数与 commit 数由断言自动校验，防止文档漂移。</li>
 </ul>
@@ -489,6 +489,7 @@ def check(doc: str) -> list[str]:
         "离线语义检索", "semantic_search", "评测集", "不越硬约束",
         "P1 默认路径激活语义", "[房源id]", "伪造一律剥离",  # RAG P1 能力不可缺失
         "微服务渐进拆分", "AI_SERVICE_MODE", "Redis pub/sub",  # 微服务拆分能力不可缺失
+        "Nginx API 网关", "强一致组", "transaction-svc",  # 方案 C 领域微服务不可缺失
         "UI 设计方案", "现代简约", "移动端优先",  # UI 设计作品入口不可缺失
         "角色化主页路由", "homeForRole",  # 角色路由能力不可缺失
         'href="design/index.html"', 'href="design/user-app.html"',  # 设计原型相对链接

@@ -54,14 +54,20 @@ def test_openapi_contract_unchanged_after_split():
 
 
 def test_transaction_routes_still_in_main():
-    """交易链路路由仍在 main.py（方案 A 收敛：不动交易）。"""
+    """交易链路路由仍在 main.py（方案 C-0：改挂 transaction_router，不移出 main.py）。
+
+    方案 A 时期断言 @app.*；C-0 后改挂 @transaction_router.*，但强一致组路由
+    仍定义在 main.py、未被搬到独立服务，故接受两种挂载前缀。
+    """
     main_src = MAIN.read_text(encoding="utf-8")
     for marker in [
-        '@app.post("/api/bookings"',
-        '@app.post("/api/orders/{order_id}/cancel"',
-        '@app.get("/api/orders"',
+        '("/api/bookings"',
+        '("/api/orders/{order_id}/cancel"',
+        '("/api/orders"',
     ]:
-        assert marker in main_src, f"交易路由被误移: {marker}"
+        assert marker in main_src, f"交易路由被误移出 main.py: {marker}"
+    for prefix in ("@transaction_router.post", "@transaction_router.get"):
+        assert prefix in main_src, f"交易路由未挂到 transaction_router: {prefix}"
 
 
 # ---------------------------------------------------------------- 方案 B1：独立服务 + 双模式

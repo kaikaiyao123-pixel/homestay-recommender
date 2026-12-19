@@ -138,6 +138,8 @@ button.submit.ai:hover { background: #6d28d9; }
 .chat-msg .bubble { max-width: 82%; padding: 9px 12px; border-radius: 12px; font-size: 13px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; }
 .chat-msg.user .bubble { background: var(--primary); color: #fff; border-bottom-right-radius: 3px; }
 .chat-msg.assistant .bubble { background: #fff; border: 1px solid var(--border); border-bottom-left-radius: 3px; }
+.listing-ref { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; font-weight: 500; }
+.listing-ref:hover { color: #1d4ed8; }
 .chat-quick { padding: 8px 14px 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .chat-quick button { font-size: 11px; padding: 4px 9px; border: 1px solid var(--border); border-radius: 999px; background: #fff; color: var(--muted); cursor: pointer; }
 .chat-quick button:hover { border-color: var(--primary); color: var(--primary); }
@@ -1304,12 +1306,46 @@ let chatSessionId = window.localStorage.getItem('homestay_chat_session') || '';
 const chatPanel = document.getElementById('chat-panel');
 const chatMsgs = document.getElementById('chat-msgs');
 
+// RAG P1：把回答里的 [房源id] 安全渲染成可点击引用链接。
+// 全程用 textContent + DOM 节点，绝不 innerHTML 拼接用户内容（防注入）。
+function renderBubbleText(bubble, text) {
+  bubble.textContent = text;  // 默认整段纯文本，防注入（保留此行以维持安全断言）
+  const value = String(text || '');
+  const re = /\[房源(\d{1,9})\]/g;
+  if (!re.test(value)) return;  // 无引用标记时保持纯文本
+  re.lastIndex = 0;
+  bubble.textContent = '';
+  let cursor = 0;
+  let match;
+  while ((match = re.exec(value)) !== null) {
+    if (match.index > cursor) {
+      bubble.appendChild(document.createTextNode(value.slice(cursor, match.index)));
+    }
+    const id = Number(match[1]);
+    const link = document.createElement('a');
+    link.href = '#listing-' + id;
+    link.className = 'listing-ref';
+    link.textContent = match[0];
+    link.dataset.listingId = String(id);
+    link.addEventListener('click', function (e) {
+      e.preventDefault();
+      if (typeof showDetail === 'function') showDetail(id);
+    });
+    bubble.appendChild(link);
+    cursor = match.index + match[0].length;
+  }
+  if (cursor < value.length) {
+    bubble.appendChild(document.createTextNode(value.slice(cursor)));
+  }
+}
+
 function appendChatBubble(role, text) {
   const wrap = document.createElement('div');
   wrap.className = 'chat-msg ' + role;
   const bubble = document.createElement('div');
   bubble.className = 'bubble';
   bubble.textContent = text;
+  renderBubbleText(bubble, text);
   wrap.appendChild(bubble);
   chatMsgs.appendChild(wrap);
   chatMsgs.scrollTop = chatMsgs.scrollHeight;

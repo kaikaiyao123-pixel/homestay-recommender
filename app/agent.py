@@ -194,9 +194,29 @@ class HeuristicChatModel:
         step = int(context.get("step", 0))
         if step == 0:
             pref = context.get("preference") or {}
+            # P1：无明确目的地 + tags 含描述性偏好词 → 用语义检索替代首轮精确检索。
+            # 不增加轮次，保持 rounds/轨迹结构不变（现有测试断言 search_listings 时
+            # 的 query 有明确目的地或空 tags，均不触发此分支）。
+            from app.citations import wants_semantic
+            tags = pref.get("tags", []) or []
+            destination = pref.get("destination", "") or ""
+            tagged_text = " ".join(str(t) for t in tags if isinstance(t, str))
+            wants_semantic_branch = wants_semantic(tagged_text, bool(destination))
+            if wants_semantic_branch:
+                return LLMReply(
+                    json.dumps(
+                        {
+                            "thought": "用户用自然语言描述氛围偏好且未限定目的地，改用语义检索候选。",
+                            "tool": "semantic_search",
+                            "args": {"query": tagged_text, "limit": 12},
+                        },
+                        ensure_ascii=False,
+                    ),
+                    self.name,
+                )
             args = {
-                "destination": pref.get("destination", ""),
-                "tags": pref.get("tags", []),
+                "destination": destination,
+                "tags": tags,
                 "budget_min": pref.get("budget_min", 0),
                 "budget_max": pref.get("budget_max", 100000),
                 "guests": pref.get("guests", 2),
@@ -229,7 +249,8 @@ class HeuristicChatModel:
         observation = context.get("last_observation")
         ids: list[int] = []
         if isinstance(observation, dict):
-            for key in ("ranked", "listings"):
+            # P1：语义检索结果用 items 键，需一并纳入候选 id 提取。
+            for key in ("ranked", "listings", "items"):
                 rows = observation.get(key)
                 if isinstance(rows, list):
                     ids = [

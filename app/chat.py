@@ -20,6 +20,13 @@ from app.agent import (
     _tool_semantic_search,
     _tool_search_listings,
 )
+from app.citations import (
+    SEMANTIC_HINTS,
+    cited_lines,
+    extract_citation_ids,
+    sanitize_citations,
+    wants_semantic,
+)
 from app.database import count_bookings, get_all_available_rooms, load_feedback
 from app.llm import ChatModel, LLMReply, OpenAIChatModel, extract_json
 from app.models import Feedback, UserPreference
@@ -134,6 +141,13 @@ class ChatHeuristicModel:
         observation = state.get("last_observation")
 
         if step == 0:
+            # P1：无明确目的地 + 描述性偏好 → 走语义检索，让默认路径真正用上语义能力
+            if wants_semantic(message):
+                return LLMReply(json.dumps({
+                    "thought": "用户用自然语言描述氛围偏好且未限定目的地，先做语义检索。",
+                    "tool": "semantic_search",
+                    "args": {"query": message, "limit": 3},
+                }, ensure_ascii=False), self.name)
             # 判断是否需要查房源：命中目的地/风格/价格/预订类关键词
             keywords = ["房", "订", "推荐", "价格", "预算", "晚", "海景", "湖景", "山景", "亲子",
                         "温泉", "古城", "设计", "泳池", "安静", "停车", "大理", "丽江",
@@ -157,13 +171,26 @@ class ChatHeuristicModel:
         if isinstance(observation, dict) and "items" in observation:
             items = observation["items"]
             if items:
-                lines = [
-                    "%s（%s，¥%s/晚，剩余 %s 间）" % (
-                        item["title"], item["location"], item["price_per_night"], item["available_rooms"]
+                # 语义检索结果带 snippet/semantic_score：用带 [房源id] 引用的模板渲染
+                is_semantic = any(
+                    isinstance(it, dict) and ("semantic_score" in it or "snippet" in it)
+                    for it in items
+                )
+                if is_semantic:
+                    lines = cited_lines(
+                        items,
+                        template="{citation} {title}（{location}，¥{price}/晚）",
                     )
-                    for item in items
-                ]
-                reply = "根据你的偏好，为你找到这些房源：\n" + "\n".join(lines) + "\n想订房的话，可以在房源卡片点击「预订一间」。"
+                    reply = "按你的描述，为你找到这些房源：\n" + "\n".join(lines) + \
+                        "\n点击房源编号可查看详情，想订房可在卡片点击「预订一间」。"
+                else:
+                    lines = [
+                        "%s（%s，¥%s/晚，剩余 %s 间）" % (
+                            item["title"], item["location"], item["price_per_night"], item["available_rooms"]
+                        )
+                        for item in items
+                    ]
+                    reply = "根据你的偏好，为你找到这些房源：\n" + "\n".join(lines) + "\n想订房的话，可以在房源卡片点击「预订一间」。"
             else:
                 reply = "暂时没有匹配的房源，可以换个目的地或放宽预算试试。"
             return LLMReply(json.dumps({
@@ -211,6 +238,8 @@ def run_chat(
     fallback = False
     reply = ""
     used_llm = bool(getattr(model, "used_llm", False))
+    # RAG P1：收集工具观察里真实出现的房源 id，用于校验回答中的引用标记。
+    observed_ids: set[int] = set()
 
     for _ in range(max_iterations):
         try:
@@ -240,6 +269,16 @@ def run_chat(
             observation = tool_fns[tool_name](**args)
         except Exception:
             observation = {"error": "工具调用失败"}
+        # 只从观察结果的 items/ranked 里采集真实 id，杜绝编造引用。
+        if isinstance(observation, dict):
+            for key in ("items", "ranked", "listings"):
+                rows = observation.get(key)
+                if isinstance(rows, list):
+                    for row in rows:
+                        if isinstance(row, dict):
+                            rid = row.get("id")
+                            if isinstance(rid, int) and not isinstance(rid, bool):
+                                observed_ids.add(rid)
         tools_used.append(tool_name)
         state["step"] += 1
         state["last_tool"] = tool_name
@@ -251,6 +290,9 @@ def run_chat(
     if not reply:
         fallback = True
         reply = "抱歉，我没能生成回复，请换个说法试试。"
+
+    # RAG P1 防注入：回答里的房源引用必须落在工具观察 id 集合内，伪造 id 一律剥离。
+    reply = sanitize_citations(reply, observed_ids)
 
     if fallback:
         mode = "fallback"

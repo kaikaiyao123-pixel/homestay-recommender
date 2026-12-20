@@ -30,6 +30,7 @@ from app.database import (
     count_active_admins,
     get_inventory_admin,
     get_listing_override,
+    get_listing_overrides,
     get_settings,
     list_audit_log,
     list_users_admin,
@@ -52,6 +53,7 @@ from app.database import (
     count_bookings,
     count_device_tokens,
     count_listing_images,
+    count_listing_images_batch,
     count_orders,
     create_booking,
     create_chat_session,
@@ -68,7 +70,7 @@ from app.database import (
     get_min_remaining_batch,
     get_order_stats as db_order_stats,
     get_payment,
-    get_user_by_name,
+    get_user_auth_by_name,
     get_user_role,
     get_username,
     init_db,
@@ -493,15 +495,15 @@ def map_listings(
 @listing_router.get("/api/admin/listings")
 def admin_listings(admin=Depends(require_viewer)):
     """后台房源列表：含下架房源、图片数、封面、覆盖状态与今日余量。"""
-    from app.database import get_available_rooms as _avail
     from app.seed import load_all_listings as _all
     items = _all()
-    covers = cover_for_listings([item.id for item in items])
-    overrides = {i["listing_id"]: i for i in []}  # 占位，逐条读取避免额外表依赖
-    del overrides
+    ids = [item.id for item in items]
+    overrides = get_listing_overrides()
+    image_counts = count_listing_images_batch(ids)
+    rooms, covers = rooms_and_covers_for_listings(ids)
     out = []
     for item in items:
-        ov = get_listing_override(item.id)
+        ov = overrides.get(item.id)
         out.append({
             "id": item.id,
             "title": item.title,
@@ -516,9 +518,9 @@ def admin_listings(admin=Depends(require_viewer)):
             "lng": item.lng,
             "is_online": bool(ov["is_online"]) if ov else True,
             "has_override": ov is not None,
-            "image_count": count_listing_images(item.id),
+            "image_count": image_counts.get(item.id, 0),
             "cover_url": covers.get(item.id, ""),
-            "remaining_today": _avail(item.id),
+            "remaining_today": rooms.get(item.id, 0),
         })
     return {"count": len(out), "items": out}
 
@@ -995,7 +997,7 @@ def register(request: Request, payload: RegisterRequest):
 @user_router.post("/api/login", response_model=TokenResponse)
 def login(request: Request, payload: LoginRequest):
     """校验密码、迁移游客反馈、签发 JWT；失败统一返回 401。"""
-    row = get_user_by_name(payload.username)
+    row = get_user_auth_by_name(payload.username)
     if row is None or not auth.verify_password(payload.password, row[1]):
         raise HTTPException(status_code=401, detail="用户名或密码错误")
     uid = row[0]
@@ -1005,7 +1007,7 @@ def login(request: Request, payload: LoginRequest):
         migrated = migrate_guest_feedback(guest_id, uid)
     return TokenResponse(
         access_token=auth.issue_token(uid), user_id=uid, migrated=migrated,
-        is_admin=is_admin_user(uid), role=get_user_role(uid)[0]
+        is_admin=row[3], role=row[2]
     )
 
 

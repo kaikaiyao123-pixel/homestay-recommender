@@ -62,8 +62,8 @@
 | order_stats | 30 | 118.6 | 249ms | 237ms | 338ms | 384ms | 853ms | 100.0% |
 | order_stats | 50 | 107.5 | 450ms | 396ms | 578ms | 1282ms | 1385ms | 99.1% |
 
-> 注：本表为 init_db 缓存与 orders N+1 修复后的中间状态快照；其后 `cover_for_listings` 单 SQL 优化（见第八章）
-> 与请求内重复初始化合并（见第九章）进一步提升了 listings / map / recommend 的并发表现。
+> 注：本表为 init_db 缓存与 orders N+1 修复后的中间状态快照；其后 `cover_for_listings` 单 SQL 优化（第八章）、
+> 请求内重复初始化合并（第九章）与登录/后台批量查询（第十章）进一步提升了并发表现。
 
 ## 四、已修复：地图找房接口的 N+1 查询
 
@@ -80,7 +80,7 @@
 语义逐条对齐原 `get_calendar()`：未建行日期按满房、余量 `max(0,total-booked)`、取区间最小值。
 
 **功能等价实证**：改造前后对 10 组查询（默认/目的地/标签/价格/视野/日期组合）的完整响应逐字节比对，0 处差异。
-474/474 测试全绿，契约零漂移。
+477/477 测试全绿，契约零漂移。
 
 **运维注意（已根治）**：早期网关 Nginx upstream 只在启动时解析一次服务 IP 并缓存，容器重建换 IP 后需手动
 `docker compose exec gateway nginx -s reload`，否则会出现 502。现已在 gateway 6 个 upstream 与 frontend 的
@@ -92,7 +92,7 @@
 - `docker-compose.yml`：backend / ai / user / listing / transaction 五个服务 command 增加 `--workers ${BACKEND_WORKERS:-4}`
 - `.env.example` / `.env`：新增 `BACKEND_WORKERS=4`，一处调节所有服务的 worker 数
 - im 服务保持单 worker：WebSocket 长连接依赖进程内连接状态，多 worker 会导致连接不一致
-- 多 worker 安全性：初始化逻辑 `init_db`（CREATE IF NOT EXISTS）、`ensure_inventory`（ON CONFLICT DO NOTHING）、`ensure_admin_user`（已存在则更新）均幂等；474/474 测试全绿
+- 多 worker 安全性：初始化逻辑 `init_db`（CREATE IF NOT EXISTS）、`ensure_inventory`（ON CONFLICT DO NOTHING）、`ensure_admin_user`（已存在则更新）均幂等；477/477 测试全绿
 
 ## 六、已修复：init_db 幂等 DDL 每次重复执行
 
@@ -128,7 +128,7 @@
 **归因说明**：优化前基线取自早前压测（并发模型与机器负载与本次不完全相同），端到端倍数是
 init_db 缓存 + 运行负载差异的叠加结果；init_db 单次节省约 42ms 是可精确复现的直接收益。
 SQLite 模式热路径本就只有约 3ms，收益主要在 PostgreSQL 生产环境。
-474/474 测试全绿，功能零变化。
+477/477 测试全绿，功能零变化。
 
 ## 七、已修复：订单列表的封面/房源 N+1 查询
 
@@ -153,7 +153,7 @@ SQLite 模式热路径本就只有约 3ms，收益主要在 PostgreSQL 生产环
 
 **功能等价实证**：6 条不同房源订单，改造前后 `/api/orders` 响应逐字节一致；
 新增 3 项守护测试（列表只批量取一次封面 / 预取 map 不逐行查库 / 详情路径兼容）。
-474/474 测试全绿，功能零变化。
+477/477 测试全绿，功能零变化。
 
 ## 八、已修复：封面批量查询的假批量（cover_for_listings N+1）
 
@@ -189,7 +189,7 @@ SQLite 模式热路径本就只有约 3ms，收益主要在 PostgreSQL 生产环
 
 **功能等价实证**：11 组用例（全量 40 房源/单房源/重复 id/不存在 id/空列表/乱序）新旧实现结果完全一致；
 新增 2 项守护测试（40 个 id 仅 1 条图片查询 / 选图语义：封面优先、排序号次之、id 兜底、无图不返回）。
-474/474 测试全绿，契约零漂移。
+477/477 测试全绿，契约零漂移。
 
 ## 九、已修复：列表/推荐请求内重复 init_db 与多次事务合并
 
@@ -227,9 +227,42 @@ SQLite 模式热路径本就只有约 3ms，收益主要在 PostgreSQL 生产环
 
 **功能等价实证**：合并函数与分别调用 `get_all_available_rooms()` + `cover_for_listings()` 结果逐项一致
 （含已占房、无图、未知 id、空列表）；新增 2 项守护测试（结果等价 / 仅调用一次 init_db）。
-474/474 测试全绿，契约零漂移。
+477/477 测试全绿，契约零漂移。
 
-## 十、复跑方式
+## 十、已修复：登录三次查询合并与后台房源列表 N+1
+
+**登录**：分段计时显示 `verify_password`（PBKDF2 200k 轮）占 51.9ms，属安全成本不削弱；其余是 `get_user_by_name` / `is_admin_user` / `get_user_role` 三次独立事务（约 17ms）。
+
+| 指标（PG，20 次均值） | 优化前 | 优化后 |
+|---|---|---|
+| 登录完整逻辑（不含 HTTP） | 70.55ms | 58.34ms（1.21 倍） |
+| 其中密码校验（安全成本） | 51.92ms | 51.92ms（不变） |
+| 用户/角色查询事务数 | 3 | 1 |
+
+**改动**：新增 `database.get_user_auth_by_name()` 一次取回 `id/password_hash/role/is_admin`（口径与旧 `is_admin_user` 一致，兼容旧 `is_admin` 列），登录路由改用它。
+
+**登录端到端**（基线为第九章优化后）：
+
+| 并发 | 优化前 QPS | 优化后 QPS | 优化前平均 | 优化后平均 | 优化前 P95 | 优化后 P95 |
+|---|---|---|---|---|---|---|
+| 10 | 74.6 | 85.6 | 132ms | 116ms | 162ms | 155ms |
+| 30 | 97.0 | 111.6 | 302ms | 264ms | 519ms | 477ms |
+| 50 | 94.7 | 117.1 | 506ms | 415ms | 850ms | 722ms |
+
+**后台房源列表**：`/api/admin/listings` 对 40 个房源逐个调用 `get_listing_override` / `count_listing_images` / `get_available_rooms`（120 次逐条查询，各带 init_db 与独立连接，总 SELECT 364 条）。
+
+| 指标（PG） | 优化前 | 优化后 |
+|---|---|---|
+| 后台房源列表组装耗时 | 742.1ms | 20.4ms（36.3 倍） |
+| 总 SELECT 条数 | 364 | 9 |
+| 逐行业务查询 | 120 次 | 批量 5 条 |
+
+**改动**：新增 `database.count_listing_images_batch()`（一次 GROUP BY）；后台列表改用 `get_listing_overrides()` 批量覆盖层 + 批量图片数 + `rooms_and_covers_for_listings()`，响应字段与取值逐项不变。
+
+**功能等价实证**：`get_user_auth_by_name` 与旧三函数在普通用户/admin/旧 `is_admin` 列/不存在用户四种场景结果一致；后台列表字段（覆盖状态、下架、图片数、封面、今日余量）与旧实现一致；新增 3 项守护测试（登录单查询口径、登录不调用旧三函数、后台列表不逐条查询）。
+477/477 测试全绿，契约零漂移。
+
+## 十一、复跑方式
 
 ```bash
 python data/_bench.py --suite core  --dur 5 --conc 10,30,50

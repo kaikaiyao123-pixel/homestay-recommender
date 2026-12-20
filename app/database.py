@@ -1591,6 +1591,24 @@ def get_user_by_name(username: str) -> tuple[int, str] | None:
     return (int(row[0]), str(row[1])) if row else None
 
 
+def get_user_auth_by_name(username: str) -> tuple[int, str, str, bool] | None:
+    """登录一次查询：按用户名取 (user_id, password_hash, role, is_admin)。
+
+    role 缺失按 'user'；is_admin 与 is_admin_user 同口径（role=='admin' 或旧 is_admin 列=1）。
+    """
+    init_db()
+    with _conn() as conn:
+        row = _exec(conn,
+            "SELECT id, password_hash, role, is_admin FROM users WHERE username = :u",
+            {"u": username},
+        ).fetchone()
+    if not row:
+        return None
+    role = str(row[2] or "user")
+    is_admin = role == "admin" or int(row[3] or 0) == 1
+    return int(row[0]), str(row[1]), role, is_admin
+
+
 def user_exists(user_id: int) -> bool:
     init_db()
     with _conn() as conn:
@@ -1818,6 +1836,22 @@ def count_listing_images(listing_id: int) -> int:
         row = _exec(conn, "SELECT COUNT(*) FROM listing_images WHERE listing_id = :lid",
                     {"lid": listing_id}).fetchone()
     return int(row[0])
+
+
+def count_listing_images_batch(listing_ids: list[int]) -> dict[int, int]:
+    """一次 GROUP BY 批量取多个房源的图片数（后台列表用，避免逐条 COUNT）。"""
+    init_db()
+    ids = list(dict.fromkeys(int(i) for i in listing_ids))
+    if not ids:
+        return {}
+    placeholders = ",".join(":id%d" % i for i in range(len(ids)))
+    params = {"id%d" % i: lid for i, lid in enumerate(ids)}
+    with _conn() as conn:
+        rows = _exec(conn, """
+            SELECT listing_id, COUNT(*) FROM listing_images
+            WHERE listing_id IN (%s) GROUP BY listing_id
+        """ % placeholders, params).fetchall()
+    return {int(row[0]): int(row[1]) for row in rows}
 
 
 def add_listing_image(

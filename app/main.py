@@ -62,7 +62,6 @@ from app.database import (
     ensure_inventory,
     expire_no_shows,
     expire_unpaid_bookings,
-    get_all_available_rooms,
     get_available_rooms,
     get_booking_detail,
     get_calendar,
@@ -84,6 +83,7 @@ from app.database import (
     record_payment_event,
     register_device_token,
     reorder_listing_images,
+    rooms_and_covers_for_listings,
     save_feedback,
     session_belongs_to,
     set_cover_image,
@@ -270,9 +270,8 @@ def get_visitor(request: Request, response: Response):
 
 
 def _with_rooms(items: list[Listing]) -> list[Listing]:
-    """把实时余量与封面图注入房源对象（批量查询，避免 N+1）。"""
-    rooms = get_all_available_rooms()
-    covers = cover_for_listings([item.id for item in items])
+    """把实时余量与封面图注入房源对象（单连接批量查询，避免 N+1）。"""
+    rooms, covers = rooms_and_covers_for_listings([item.id for item in items])
     return [
         item.model_copy(update={
             "available_rooms": rooms.get(item.id, 0),
@@ -295,8 +294,7 @@ def _listing_image_models(rows: list[dict]) -> list[ListingImage]:
 
 def _recommendations_with_rooms(items) -> list:
     """推荐结果的 listing 注入实时余量与管理员上传的封面图。"""
-    rooms = get_all_available_rooms()
-    covers = cover_for_listings([item.listing.id for item in items])
+    rooms, covers = rooms_and_covers_for_listings([item.listing.id for item in items])
     for item in items:
         item.listing.available_rooms = rooms.get(item.listing.id, 0)
         item.listing.cover_url = covers.get(item.listing.id, "")

@@ -80,3 +80,37 @@ def test_cover_selection_semantics(temp_db):
     assert database.cover_for_listings([2, 2, 1]) == {
         1: "/uploads/a2.jpg", 2: "/uploads/b2.jpg",
     }
+
+
+def test_rooms_and_covers_match_separate_functions(temp_db):
+    """合并函数与分别调用余量/封面函数结果完全一致（含已占房、无图、未知 id）。"""
+    _add_image(1, "a1.jpg", 0, 2)
+    _add_image(1, "a2.jpg", 0, 1)
+    _add_image(2, "b1.jpg", 0, 0)
+    _add_image(2, "b2.jpg", 1, 9)
+    database.set_available_rooms(1, 1)  # 房源1 今天余量改为 1
+    database.set_available_rooms(2, 0)  # 房源2 今天余量改为 0
+
+    ids = [1, 2, 3, 5, 999]
+    rooms, covers = database.rooms_and_covers_for_listings(ids)
+    full_rooms = database.get_all_available_rooms()
+    assert covers == database.cover_for_listings(ids)
+    for lid in ids:
+        assert rooms.get(lid, 0) == full_rooms.get(lid, 0), "余量不一致: id=%d" % lid
+    assert rooms[1] == 1 and rooms[2] == 0 and rooms[3] == database.INITIAL_ROOMS
+    assert 999 not in rooms, "未知 id 不应默认给满房"
+    assert database.rooms_and_covers_for_listings([]) == ({}, {})
+
+
+def test_rooms_and_covers_single_init_db(temp_db, monkeypatch):
+    """合并函数一次请求只调用一次 init_db（原分别调用会调用两次）。"""
+    calls = []
+    orig = database.init_db
+
+    def counting():
+        calls.append(1)
+        return orig()
+
+    monkeypatch.setattr(database, "init_db", counting)
+    database.rooms_and_covers_for_listings([1, 2, 3])
+    assert len(calls) == 1, "应只调用一次 init_db，实际 %d 次" % len(calls)

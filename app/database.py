@@ -670,7 +670,7 @@ def get_available_rooms(listing_id: int, day: date | None = None) -> int:
 
 def get_all_available_rooms(day: date | None = None) -> dict[int, int]:
     """批量读取全部房源某天（默认今天）的余量，供列表/推荐一次注入。"""
-    from app.seed import load_all_listings
+    from app.seed import all_listing_ids
 
     init_db()
     day = day or today_local()
@@ -679,7 +679,7 @@ def get_all_available_rooms(day: date | None = None) -> dict[int, int]:
             SELECT listing_id, total_rooms, booked_rooms FROM room_inventory
             WHERE stay_date = :d
         """, {"d": _iso(day)}).fetchall()
-    result = {item.id: INITIAL_ROOMS for item in load_all_listings()}
+    result = {lid: INITIAL_ROOMS for lid in all_listing_ids()}
     for row in rows:
         result[int(row[0])] = max(0, int(row[1]) - int(row[2]))
     return result
@@ -1736,6 +1736,25 @@ def list_listing_images(listing_id: int) -> list[dict]:
     return [_image_to_dict(r) for r in rows]
 
 
+def _cover_map_from_conn(conn, ids: list[int]) -> dict[int, str]:
+    """在给定连接上批量取封面 URL（封面优先、sort_order 升序、id 升序取首张）。"""
+    if not ids:
+        return {}
+    placeholders = ",".join(":id%d" % i for i in range(len(ids)))
+    params = {"id%d" % i: lid for i, lid in enumerate(ids)}
+    rows = _exec(conn, """
+        SELECT listing_id, filename FROM listing_images
+        WHERE listing_id IN (%s)
+        ORDER BY listing_id ASC, is_cover DESC, sort_order ASC, id ASC
+    """ % placeholders, params).fetchall()
+    out: dict[int, str] = {}
+    for row in rows:
+        lid = int(row[0])
+        if lid not in out:
+            out[lid] = "/uploads/" + str(row[1])
+    return out
+
+
 def cover_for_listings(listing_ids: list[int]) -> dict[int, str]:
     """批量取封面 URL（列表页/订单/地图用，避免 N+1）。
 
@@ -1746,20 +1765,44 @@ def cover_for_listings(listing_ids: list[int]) -> dict[int, str]:
     if not listing_ids:
         return {}
     ids = list(dict.fromkeys(int(i) for i in listing_ids))
+    with _conn() as conn:
+        return _cover_map_from_conn(conn, ids)
+
+
+def rooms_and_covers_for_listings(
+    listing_ids: list[int], day: date | None = None
+) -> tuple[dict[int, int], dict[int, str]]:
+    """一次连接批量取指定房源当天余量与封面 URL（列表/推荐共用）。
+
+    分别等价于对同一批 id 调用 get_all_available_rooms() 与 cover_for_listings()：
+    - 未建库存行的房源余量默认 INITIAL_ROOMS，余量 = max(0, total - booked)；
+    - 封面规则同 cover_for_listings；
+    - 空 id 返回 ({}, {})。
+    合并后只执行一次 init_db 与一次事务，减少每请求的固定开销。
+    """
+    from app.seed import all_listing_ids
+
+    init_db()
+    ids = list(dict.fromkeys(int(i) for i in listing_ids))
+    if not ids:
+        return {}, {}
+    day = day or today_local()
     placeholders = ",".join(":id%d" % i for i in range(len(ids)))
     params = {"id%d" % i: lid for i, lid in enumerate(ids)}
+    params["d"] = _iso(day)
     with _conn() as conn:
         rows = _exec(conn, """
-            SELECT listing_id, filename FROM listing_images
-            WHERE listing_id IN (%s)
-            ORDER BY listing_id ASC, is_cover DESC, sort_order ASC, id ASC
+            SELECT listing_id, total_rooms, booked_rooms FROM room_inventory
+            WHERE stay_date = :d AND listing_id IN (%s)
         """ % placeholders, params).fetchall()
-    out: dict[int, str] = {}
+        covers = _cover_map_from_conn(conn, ids)
+    known = set(all_listing_ids())
+    rooms = {lid: INITIAL_ROOMS for lid in ids if lid in known}
     for row in rows:
         lid = int(row[0])
-        if lid not in out:
-            out[lid] = "/uploads/" + str(row[1])
-    return out
+        if lid in rooms:
+            rooms[lid] = max(0, int(row[1]) - int(row[2]))
+    return rooms, covers
 
 
 def get_listing_image(image_id: int) -> dict | None:

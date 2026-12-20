@@ -126,6 +126,11 @@ def resolve_listings(include_offline: bool = False) -> list[Listing]:
     return result
 
 
+def all_listing_ids() -> list[int]:
+    """全部房源 id（含下架），不构造模型、不查覆盖表。"""
+    return [int(raw["id"]) for raw in _RAW]
+
+
 def load_listings() -> list[Listing]:
     """公开房源列表（自动应用后台编辑并过滤下架）。"""
     return resolve_listings(include_offline=False)

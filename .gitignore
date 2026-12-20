@@ -44,5 +44,8 @@ data/map_*.json
 data/initdb_timing.json
 data/orders_timing.json
 data/covers_timing.json
+data/rooms_timing.json
+data/bench_rooms_before.json
+data/bench_core_rooms_after.json
 design/_*.py
 design/_*.png

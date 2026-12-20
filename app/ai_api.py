@@ -22,11 +22,10 @@ from app.chat import ChatResponse, run_chat
 from app.database import (
     append_chat_message,
     create_chat_session,
-    cover_for_listings,
-    get_all_available_rooms,
     load_all_feedback,
     load_chat_history,
     load_feedback,
+    rooms_and_covers_for_listings,
     session_belongs_to,
     user_exists,
 )
@@ -73,9 +72,8 @@ def _resolve_client_id(request: Request, body_client_id: str) -> str:
 
 
 def _recommendations_with_rooms(items) -> list:
-    """推荐结果的 listing 注入实时余量与管理员上传的封面图。"""
-    rooms = get_all_available_rooms()
-    covers = cover_for_listings([item.listing.id for item in items])
+    """推荐结果的 listing 注入实时余量与管理员上传的封面图（单连接批量查询）。"""
+    rooms, covers = rooms_and_covers_for_listings([item.listing.id for item in items])
     for item in items:
         item.listing.available_rooms = rooms.get(item.listing.id, 0)
         item.listing.cover_url = covers.get(item.listing.id, "")

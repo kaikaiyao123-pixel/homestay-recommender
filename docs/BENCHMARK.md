@@ -63,7 +63,7 @@
 | order_stats | 50 | 107.5 | 450ms | 396ms | 578ms | 1282ms | 1385ms | 99.1% |
 
 > 注：本表为 init_db 缓存与 orders N+1 修复后的中间状态快照；其后 `cover_for_listings` 单 SQL 优化（见第八章）
-> 将 listings / map 进一步提升至约 130 / 144 QPS（并发 10）。
+> 与请求内重复初始化合并（见第九章）进一步提升了 listings / map / recommend 的并发表现。
 
 ## 四、已修复：地图找房接口的 N+1 查询
 
@@ -80,7 +80,7 @@
 语义逐条对齐原 `get_calendar()`：未建行日期按满房、余量 `max(0,total-booked)`、取区间最小值。
 
 **功能等价实证**：改造前后对 10 组查询（默认/目的地/标签/价格/视野/日期组合）的完整响应逐字节比对，0 处差异。
-472/472 测试全绿，契约零漂移。
+474/474 测试全绿，契约零漂移。
 
 **运维注意（已根治）**：早期网关 Nginx upstream 只在启动时解析一次服务 IP 并缓存，容器重建换 IP 后需手动
 `docker compose exec gateway nginx -s reload`，否则会出现 502。现已在 gateway 6 个 upstream 与 frontend 的
@@ -92,7 +92,7 @@
 - `docker-compose.yml`：backend / ai / user / listing / transaction 五个服务 command 增加 `--workers ${BACKEND_WORKERS:-4}`
 - `.env.example` / `.env`：新增 `BACKEND_WORKERS=4`，一处调节所有服务的 worker 数
 - im 服务保持单 worker：WebSocket 长连接依赖进程内连接状态，多 worker 会导致连接不一致
-- 多 worker 安全性：初始化逻辑 `init_db`（CREATE IF NOT EXISTS）、`ensure_inventory`（ON CONFLICT DO NOTHING）、`ensure_admin_user`（已存在则更新）均幂等；472/472 测试全绿
+- 多 worker 安全性：初始化逻辑 `init_db`（CREATE IF NOT EXISTS）、`ensure_inventory`（ON CONFLICT DO NOTHING）、`ensure_admin_user`（已存在则更新）均幂等；474/474 测试全绿
 
 ## 六、已修复：init_db 幂等 DDL 每次重复执行
 
@@ -128,7 +128,7 @@
 **归因说明**：优化前基线取自早前压测（并发模型与机器负载与本次不完全相同），端到端倍数是
 init_db 缓存 + 运行负载差异的叠加结果；init_db 单次节省约 42ms 是可精确复现的直接收益。
 SQLite 模式热路径本就只有约 3ms，收益主要在 PostgreSQL 生产环境。
-472/472 测试全绿，功能零变化。
+474/474 测试全绿，功能零变化。
 
 ## 七、已修复：订单列表的封面/房源 N+1 查询
 
@@ -153,7 +153,7 @@ SQLite 模式热路径本就只有约 3ms，收益主要在 PostgreSQL 生产环
 
 **功能等价实证**：6 条不同房源订单，改造前后 `/api/orders` 响应逐字节一致；
 新增 3 项守护测试（列表只批量取一次封面 / 预取 map 不逐行查库 / 详情路径兼容）。
-472/472 测试全绿，功能零变化。
+474/474 测试全绿，功能零变化。
 
 ## 八、已修复：封面批量查询的假批量（cover_for_listings N+1）
 
@@ -189,9 +189,47 @@ SQLite 模式热路径本就只有约 3ms，收益主要在 PostgreSQL 生产环
 
 **功能等价实证**：11 组用例（全量 40 房源/单房源/重复 id/不存在 id/空列表/乱序）新旧实现结果完全一致；
 新增 2 项守护测试（40 个 id 仅 1 条图片查询 / 选图语义：封面优先、排序号次之、id 兜底、无图不返回）。
-472/472 测试全绿，契约零漂移。
+474/474 测试全绿，契约零漂移。
 
-## 九、复跑方式
+## 九、已修复：列表/推荐请求内重复 init_db 与多次事务合并
+
+分段计时发现 `/api/recommend` 单请求内 `init_db()` 被调用 3 次（`load_feedback`、`get_all_available_rooms`、
+`cover_for_listings` 各一次），每次 2.8ms；余量与封面又各自开独立事务（每次约 1.9ms 连接开销）。
+此外 `get_all_available_rooms()` 为取房源 id 还构造了 40 个 Listing 模型（2.5ms）。
+
+**改动**：
+- 新增 `seed.all_listing_ids()` 直接返回种子 id，`get_all_available_rooms` 不再构造模型/查覆盖表
+- 新增 `database.rooms_and_covers_for_listings(ids)`：一次 `init_db` + 一次事务内两条查询同时返回余量与封面
+- `_with_rooms` / `_recommendations_with_rooms` 改用合并函数；原 `get_all_available_rooms`、`cover_for_listings` 保留不变，其他调用点零影响
+
+| 指标（PG，30 次均值） | 优化前 | 优化后 |
+|---|---|---|
+| 列表组装 `_with_rooms(40)` | 16.22ms | 9.96ms（1.63 倍） |
+| 列表完整逻辑 | 18.62ms | 12.44ms（1.50 倍） |
+| 推荐组装 `_recommendations_with_rooms(12)` | 15.28ms | 8.06ms（1.90 倍） |
+| 推荐完整逻辑 | 23.72ms | 17.26ms（1.37 倍） |
+
+**端到端：listings**（基线为本次改动前，即第八章优化后）：
+
+| 并发 | 优化前 QPS | 优化后 QPS | 优化前平均 | 优化后平均 |
+|---|---|---|---|---|
+| 10 | 128.5 | 154.8 | 77ms | 64ms |
+| 30 | 133.9 | 163.2 | 220ms | 180ms |
+| 50 | 133.2 | 176.1 | 356ms | 280ms |
+
+**端到端：recommend**（基线为封面优化前快照，包含第八章封面单 SQL 与本次合并两项收益）：
+
+| 并发 | 优化前 QPS | 优化后 QPS | 优化前平均 | 优化后平均 |
+|---|---|---|---|---|
+| 10 | 87.6 | 119.8 | 112ms | 82ms |
+| 30 | 87.9 | 134.9 | 325ms | 214ms |
+| 50 | 94.7 | 122.0 | 490ms | 382ms |
+
+**功能等价实证**：合并函数与分别调用 `get_all_available_rooms()` + `cover_for_listings()` 结果逐项一致
+（含已占房、无图、未知 id、空列表）；新增 2 项守护测试（结果等价 / 仅调用一次 init_db）。
+474/474 测试全绿，契约零漂移。
+
+## 十、复跑方式
 
 ```bash
 python data/_bench.py --suite core  --dur 5 --conc 10,30,50

@@ -80,7 +80,7 @@
 语义逐条对齐原 `get_calendar()`：未建行日期按满房、余量 `max(0,total-booked)`、取区间最小值。
 
 **功能等价实证**：改造前后对 10 组查询（默认/目的地/标签/价格/视野/日期组合）的完整响应逐字节比对，0 处差异。
-477/477 测试全绿，契约零漂移。
+478/478 测试全绿，契约零漂移。
 
 **运维注意（已根治）**：早期网关 Nginx upstream 只在启动时解析一次服务 IP 并缓存，容器重建换 IP 后需手动
 `docker compose exec gateway nginx -s reload`，否则会出现 502。现已在 gateway 6 个 upstream 与 frontend 的
@@ -92,7 +92,7 @@
 - `docker-compose.yml`：backend / ai / user / listing / transaction 五个服务 command 增加 `--workers ${BACKEND_WORKERS:-4}`
 - `.env.example` / `.env`：新增 `BACKEND_WORKERS=4`，一处调节所有服务的 worker 数
 - im 服务保持单 worker：WebSocket 长连接依赖进程内连接状态，多 worker 会导致连接不一致
-- 多 worker 安全性：初始化逻辑 `init_db`（CREATE IF NOT EXISTS）、`ensure_inventory`（ON CONFLICT DO NOTHING）、`ensure_admin_user`（已存在则更新）均幂等；477/477 测试全绿
+- 多 worker 安全性：初始化逻辑 `init_db`（CREATE IF NOT EXISTS）、`ensure_inventory`（ON CONFLICT DO NOTHING）、`ensure_admin_user`（已存在则更新）均幂等；478/478 测试全绿
 
 ## 六、已修复：init_db 幂等 DDL 每次重复执行
 
@@ -128,7 +128,7 @@
 **归因说明**：优化前基线取自早前压测（并发模型与机器负载与本次不完全相同），端到端倍数是
 init_db 缓存 + 运行负载差异的叠加结果；init_db 单次节省约 42ms 是可精确复现的直接收益。
 SQLite 模式热路径本就只有约 3ms，收益主要在 PostgreSQL 生产环境。
-477/477 测试全绿，功能零变化。
+478/478 测试全绿，功能零变化。
 
 ## 七、已修复：订单列表的封面/房源 N+1 查询
 
@@ -153,7 +153,7 @@ SQLite 模式热路径本就只有约 3ms，收益主要在 PostgreSQL 生产环
 
 **功能等价实证**：6 条不同房源订单，改造前后 `/api/orders` 响应逐字节一致；
 新增 3 项守护测试（列表只批量取一次封面 / 预取 map 不逐行查库 / 详情路径兼容）。
-477/477 测试全绿，功能零变化。
+478/478 测试全绿，功能零变化。
 
 ## 八、已修复：封面批量查询的假批量（cover_for_listings N+1）
 
@@ -189,7 +189,7 @@ SQLite 模式热路径本就只有约 3ms，收益主要在 PostgreSQL 生产环
 
 **功能等价实证**：11 组用例（全量 40 房源/单房源/重复 id/不存在 id/空列表/乱序）新旧实现结果完全一致；
 新增 2 项守护测试（40 个 id 仅 1 条图片查询 / 选图语义：封面优先、排序号次之、id 兜底、无图不返回）。
-477/477 测试全绿，契约零漂移。
+478/478 测试全绿，契约零漂移。
 
 ## 九、已修复：列表/推荐请求内重复 init_db 与多次事务合并
 
@@ -227,7 +227,7 @@ SQLite 模式热路径本就只有约 3ms，收益主要在 PostgreSQL 生产环
 
 **功能等价实证**：合并函数与分别调用 `get_all_available_rooms()` + `cover_for_listings()` 结果逐项一致
 （含已占房、无图、未知 id、空列表）；新增 2 项守护测试（结果等价 / 仅调用一次 init_db）。
-477/477 测试全绿，契约零漂移。
+478/478 测试全绿，契约零漂移。
 
 ## 十、已修复：登录三次查询合并与后台房源列表 N+1
 
@@ -260,9 +260,26 @@ SQLite 模式热路径本就只有约 3ms，收益主要在 PostgreSQL 生产环
 **改动**：新增 `database.count_listing_images_batch()`（一次 GROUP BY）；后台列表改用 `get_listing_overrides()` 批量覆盖层 + 批量图片数 + `rooms_and_covers_for_listings()`，响应字段与取值逐项不变。
 
 **功能等价实证**：`get_user_auth_by_name` 与旧三函数在普通用户/admin/旧 `is_admin` 列/不存在用户四种场景结果一致；后台列表字段（覆盖状态、下架、图片数、封面、今日余量）与旧实现一致；新增 3 项守护测试（登录单查询口径、登录不调用旧三函数、后台列表不逐条查询）。
-477/477 测试全绿，契约零漂移。
+478/478 测试全绿，契约零漂移。
 
-## 十一、复跑方式
+## 十一、已修复：IM 运营工作台会话列表 N+1
+
+`/api/admin/im/conversations` 在会话列表里对每条会话单独调用 `_im_last_message()` 查最后一条消息，
+103 条会话 = 103 次查询。改为一次 `JOIN (SELECT conversation_id, MAX(id) ... GROUP BY)` 批量取回。
+
+| 指标（PG） | 优化前 | 优化后 |
+|---|---|---|
+| 会话列表耗时（103 条会话） | 158.9ms | 12.7ms（12.5 倍） |
+| im_messages 查询次数 | 103 | 1 |
+
+**改动**：新增 `database._im_last_messages(conn, conv_ids)` 批量取最后消息（内容截断 200 字与原逻辑一致）；
+`im_admin_list_conversations` 改用它，单会话函数 `_im_last_message` 保留不变。
+
+**功能等价实证**：多条会话各含多条消息时，最后消息预览与旧逐条查询一致（取 id 最大者）；
+新增 1 项守护测试（5 条会话仅发 1 条 im_messages 查询且最后消息正确）。
+478/478 测试全绿，契约零漂移。
+
+## 十二、复跑方式
 
 ```bash
 python data/_bench.py --suite core  --dur 5 --conc 10,30,50

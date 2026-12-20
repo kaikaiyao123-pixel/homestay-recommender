@@ -2642,6 +2642,25 @@ def _im_last_message(conn, conv_id: str) -> str:
     return str(row[0])[:200] if row else ""
 
 
+def _im_last_messages(conn, conv_ids: list[str]) -> dict[str, str]:
+    """批量取多个会话的最后一条消息内容（最多 200 字），一次 SQL 避免 N+1。"""
+    ids = list(dict.fromkeys(str(c) for c in conv_ids))
+    if not ids:
+        return {}
+    placeholders = ",".join(":c%d" % i for i in range(len(ids)))
+    params = {"c%d" % i: cid for i, cid in enumerate(ids)}
+    rows = _exec(conn, """
+        SELECT m.conversation_id, m.content
+        FROM im_messages m
+        JOIN (
+            SELECT conversation_id, MAX(id) AS last_id
+            FROM im_messages WHERE conversation_id IN (%s)
+            GROUP BY conversation_id
+        ) x ON m.id = x.last_id
+    """ % placeholders, params).fetchall()
+    return {str(row[0]): str(row[1])[:200] for row in rows}
+
+
 def im_get_conversation(conv_id: str, username: str = "") -> dict | None:
     """按会话 id 取会话（含最后一条消息预览）。"""
     init_db()
@@ -2804,11 +2823,12 @@ def im_admin_list_conversations(status: str = "", unread_only: bool = False,
         users = {}
         for u in _exec(conn, "SELECT id, username FROM users").fetchall():
             users[int(u[0])] = str(u[1])
+        last_messages = _im_last_messages(conn, [str(row._mapping["id"]) for row in convs])
         for row in convs:
             m = row._mapping
             uid = int(m["user_id"]) if m["user_id"] is not None else None
             rows.append(_im_conv_dict(
-                row, _im_last_message(conn, str(m["id"])), users.get(uid, str(m["client_id"]))
+                row, last_messages.get(str(m["id"]), ""), users.get(uid, str(m["client_id"]))
             ))
     return rows
 

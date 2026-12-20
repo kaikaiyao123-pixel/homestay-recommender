@@ -9,6 +9,7 @@
 """
 
 import os
+import threading
 import time
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
@@ -63,6 +64,19 @@ DEFAULT_CLIENT_ID = "anonymous"
 _engine = None  # 惰性创建
 _engine_key = None  # 当前引擎绑定的后端标识；DB_PATH 变化（测试 monkeypatch）时自动重建
 
+# init_db 幂等 DDL 的进程内缓存。生产 PG 下每次 init_db 要跑 45 条 SQL
+# （information_schema introspection 约 21ms），占压测热路径 46ms 的大头。
+# 建表/补列/索引/结构迁移都是幂等的，同一数据库进程内只需执行一次；
+# 但 _backfill_legacy_bookings（旧单回填）与 _load_runtime_settings（后台配置）
+# 必须在每次 init_db 调用时执行——测试依赖回填可重复触发。
+_schema_ready: set[tuple] = set()
+_schema_lock = threading.Lock()
+
+
+def _db_identity() -> tuple:
+    """当前连接的数据库标识；与 _get_engine 的 key 保持一致。"""
+    return ("pg", DATABASE_URL) if _is_postgres() else ("sqlite", str(DB_PATH))
+
 
 def _is_postgres() -> bool:
     return DATABASE_URL.startswith("postgresql")
@@ -91,6 +105,8 @@ def _get_engine():
 def _reset_engine() -> None:
     """供测试在 monkeypatch DB_PATH 后显式重置引擎缓存。"""
     global _engine, _engine_key
+    with _schema_lock:
+        _schema_ready.clear()
     _engine = None
     _engine_key = None
 
@@ -231,8 +247,11 @@ def _load_runtime_settings(conn) -> None:
             continue
 
 
-def init_db() -> None:
-    """建表（幂等），并对旧 SQLite 库做列迁移与重复数据清理。"""
+def _ensure_schema() -> None:
+    """幂等 DDL + 结构迁移：建表/补列/索引/旧库迁移。
+
+    同一数据库在进程内只需执行一次，由 init_db 按 _db_identity() 缓存调用。
+    """
     if not _is_postgres():
         DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
@@ -539,12 +558,30 @@ def init_db() -> None:
         """.format(integer_primary_key=integer_primary_key))
         _exec(conn, "CREATE UNIQUE INDEX IF NOT EXISTS idx_device_token ON device_tokens(platform, token)")
         _exec(conn, "CREATE INDEX IF NOT EXISTS idx_device_user ON device_tokens(user_id)")
-        _backfill_legacy_bookings(conn)
         _exec(conn, "CREATE UNIQUE INDEX IF NOT EXISTS idx_bookings_code ON bookings(code)")
         _exec(conn, "CREATE UNIQUE INDEX IF NOT EXISTS idx_bookings_idem ON bookings(client_id, idempotency_key)")
         if _is_postgres():
             _migrate_postgres_timestamps(conn)
         _migrate_admin_roles(conn)
+
+
+def init_db() -> None:
+    """确保库结构就绪（幂等），并执行每次调用都必须完成的回填与配置加载。
+
+    - 幂等 DDL + 结构迁移按数据库标识在进程内缓存，同一库只跑一次（原来每次
+      调用要跑 45 条 SQL，生产 PG 下 hot path 约 46ms）。
+    - 旧订单回填（_backfill_legacy_bookings）必须在每次调用时执行：测试会在
+      两次 init_db 之间写入旧结构订单，依赖第二次调用触发回填。
+    - 运行时配置（_load_runtime_settings）每次重载：后台可改配置需即时生效。
+    """
+    key = _db_identity()
+    with _schema_lock:
+        if key not in _schema_ready:
+            _ensure_schema()
+            _schema_ready.add(key)
+    # 每次调用都执行（合计约 1.5ms，不可缓存）
+    with _conn() as conn:
+        _backfill_legacy_bookings(conn)
         _load_runtime_settings(conn)
 
 

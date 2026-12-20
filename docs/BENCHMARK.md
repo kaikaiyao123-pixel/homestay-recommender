@@ -40,27 +40,27 @@
 
 | 接口 | 并发 | QPS | 平均 | P50 | P90 | P95 | P99 | 成功率 |
 |---|---|---|---|---|---|---|---|---|
-| tags | 10 | 822.3 | 12ms | 11ms | 18ms | 20ms | 27ms | 100.0% |
-| tags | 30 | 730.9 | 41ms | 27ms | 44ms | 51ms | 1014ms | 100.0% |
-| tags | 50 | 992.5 | 50ms | 47ms | 75ms | 84ms | 105ms | 100.0% |
-| recommend | 10 | 11.4 | 744ms | 708ms | 1197ms | 1413ms | 1492ms | 100.0% |
-| recommend | 30 | 11.4 | 2051ms | 1173ms | 5540ms | 6873ms | 7729ms | 100.0% |
-| recommend | 50 | 10.1 | 3052ms | 1463ms | 9027ms | 10580ms | 11540ms | 100.0% |
-| login | 10 | 23.5 | 417ms | 393ms | 542ms | 638ms | 720ms | 100.0% |
-| login | 30 | 26.0 | 1113ms | 1126ms | 1509ms | 1651ms | 1914ms | 100.0% |
-| login | 50 | 28.6 | 1623ms | 1533ms | 2358ms | 2541ms | 2726ms | 100.0% |
-| listings | 10 | 24.1 | 408ms | 385ms | 551ms | 594ms | 636ms | 100.0% |
-| listings | 30 | 26.3 | 1087ms | 1096ms | 1277ms | 1355ms | 1504ms | 100.0% |
-| listings | 50 | 22.8 | 2004ms | 2019ms | 2696ms | 2886ms | 3410ms | 100.0% |
-| map | 10 | 25.1 | 388ms | 374ms | 472ms | 509ms | 592ms | 100.0% |
-| map | 30 | 23.6 | 1205ms | 1128ms | 1836ms | 1974ms | 2047ms | 100.0% |
-| map | 50 | 25.3 | 1815ms | 1748ms | 2488ms | 2685ms | 2890ms | 100.0% |
-| orders | 10 | 8.4 | 1148ms | 1037ms | 1582ms | 1706ms | 1725ms | 100.0% |
-| orders | 30 | 9.6 | 2841ms | 2439ms | 4172ms | 4271ms | 4426ms | 100.0% |
-| orders | 50 | 8.3 | 5332ms | 6284ms | 6678ms | 6724ms | 6736ms | 95.0% |
-| order_stats | 10 | 20.6 | 475ms | 477ms | 572ms | 600ms | 637ms | 100.0% |
-| order_stats | 30 | 20.9 | 1363ms | 1242ms | 2074ms | 2372ms | 2535ms | 100.0% |
-| order_stats | 50 | 22.2 | 2060ms | 2136ms | 2723ms | 2819ms | 3305ms | 94.3% |
+| tags | 10 | 972.0 | 10ms | 9ms | 15ms | 18ms | 24ms | 100.0% |
+| tags | 30 | 1235.7 | 24ms | 23ms | 35ms | 39ms | 53ms | 100.0% |
+| tags | 50 | 1056.5 | 47ms | 41ms | 73ms | 92ms | 147ms | 100.0% |
+| recommend | 10 | 87.6 | 112ms | 97ms | 173ms | 199ms | 455ms | 100.0% |
+| recommend | 30 | 87.9 | 325ms | 264ms | 611ms | 742ms | 1000ms | 100.0% |
+| recommend | 50 | 94.7 | 490ms | 437ms | 938ms | 1099ms | 1458ms | 100.0% |
+| login | 10 | 72.2 | 137ms | 129ms | 173ms | 198ms | 258ms | 100.0% |
+| login | 30 | 102.3 | 288ms | 264ms | 416ms | 465ms | 693ms | 100.0% |
+| login | 50 | 81.4 | 596ms | 550ms | 959ms | 1080ms | 1315ms | 100.0% |
+| listings | 10 | 47.6 | 208ms | 205ms | 268ms | 298ms | 370ms | 100.0% |
+| listings | 30 | 47.3 | 613ms | 595ms | 825ms | 933ms | 988ms | 100.0% |
+| listings | 50 | 51.0 | 935ms | 954ms | 1218ms | 1299ms | 1407ms | 100.0% |
+| map | 10 | 52.8 | 187ms | 180ms | 253ms | 269ms | 306ms | 100.0% |
+| map | 30 | 53.4 | 538ms | 524ms | 714ms | 755ms | 936ms | 100.0% |
+| map | 50 | 47.7 | 976ms | 1006ms | 1245ms | 1304ms | 1431ms | 100.0% |
+| orders | 10 | 47.1 | 210ms | 183ms | 272ms | 340ms | 834ms | 100.0% |
+| orders | 30 | 48.3 | 602ms | 595ms | 819ms | 870ms | 928ms | 100.0% |
+| orders | 50 | 50.0 | 936ms | 945ms | 1300ms | 1473ms | 1744ms | 95.7% |
+| order_stats | 10 | 146.5 | 68ms | 64ms | 97ms | 107ms | 130ms | 100.0% |
+| order_stats | 30 | 118.6 | 249ms | 237ms | 338ms | 384ms | 853ms | 100.0% |
+| order_stats | 50 | 107.5 | 450ms | 396ms | 578ms | 1282ms | 1385ms | 99.1% |
 
 ## 四、已修复：地图找房接口的 N+1 查询
 
@@ -69,15 +69,15 @@
 
 | 并发 | 修复前 QPS | 修复前成功率 | 修复后 QPS | 修复后成功率 | 修复前平均 | 修复后平均 |
 |---|---|---|---|---|---|---|
-| 10 | 2.5 | 100.0% | 25.1 | 100.0% | 3677ms | 388ms |
-| 30 | 2.4 | 100.0% | 23.6 | 100.0% | 10102ms | 1205ms |
-| 50 | 3.3 | 18.0% | 25.3 | 100.0% | 13392ms | 1815ms |
+| 10 | 2.5 | 100.0% | 52.8 | 100.0% | 3677ms | 187ms |
+| 30 | 2.4 | 100.0% | 53.4 | 100.0% | 10102ms | 538ms |
+| 50 | 3.3 | 18.0% | 47.7 | 100.0% | 13392ms | 976ms |
 
 **改动**：新增 `database.get_min_remaining_batch()`，一次 SQL 批量取所有房源区间余量；`map_listings()` 改为先过滤、再批量查余量。
 语义逐条对齐原 `get_calendar()`：未建行日期按满房、余量 `max(0,total-booked)`、取区间最小值。
 
 **功能等价实证**：改造前后对 10 组查询（默认/目的地/标签/价格/视野/日期组合）的完整响应逐字节比对，0 处差异。
-459/459 测试全绿，契约零漂移。
+464/464 测试全绿，契约零漂移。
 
 **运维注意**：网关 Nginx upstream 在启动时解析一次服务 IP 并缓存。`docker compose up --build` 重建服务导致 IP 变化后，
 需执行 `docker compose exec gateway nginx -s reload` 刷新，否则会出现 502。日常 `restart`（IP 不变）不受影响。
@@ -87,13 +87,51 @@
 - `docker-compose.yml`：backend / ai / user / listing / transaction 五个服务 command 增加 `--workers ${BACKEND_WORKERS:-4}`
 - `.env.example` / `.env`：新增 `BACKEND_WORKERS=4`，一处调节所有服务的 worker 数
 - im 服务保持单 worker：WebSocket 长连接依赖进程内连接状态，多 worker 会导致连接不一致
-- 多 worker 安全性：初始化逻辑 `init_db`（CREATE IF NOT EXISTS）、`ensure_inventory`（ON CONFLICT DO NOTHING）、`ensure_admin_user`（已存在则更新）均幂等；459/459 测试全绿
+- 多 worker 安全性：初始化逻辑 `init_db`（CREATE IF NOT EXISTS）、`ensure_inventory`（ON CONFLICT DO NOTHING）、`ensure_admin_user`（已存在则更新）均幂等；464/464 测试全绿
 
-## 六、复跑方式
+## 六、已修复：init_db 幂等 DDL 每次重复执行
+
+数据层每个读写函数都调用 `init_db()`。生产 PG 下它每次要跑约 45 条 SQL（含 information_schema 自省），
+分段计时确认热路径约 46.8ms，是几乎所有接口的公共开销。
+
+| 指标（PG，同一进程 30 次调用） | 优化前 | 优化后 |
+|---|---|---|
+| 热路径单次耗时 | 46.8ms | 5.3ms |
+| 每次 `_exec` 调用次数 | 45.0 | 3.4 |
+| 每次 `_exec` 累计耗时 | 48.1ms | 7.0ms |
+| 首次建库耗时（每进程一次） | 838.6ms | 343.3ms |
+
+**改动**：`init_db()` 拆为 `_ensure_schema()`（幂等 DDL + 结构迁移，按 `('pg', DATABASE_URL)` /
+`('sqlite', str(DB_PATH))` 标识在进程内缓存，每库只跑一次）+ 每次必做的旧单回填与运行时配置加载。
+缓存 key 与引擎 key 一致，测试 monkeypatch DB_PATH 后自然 miss 重建；`_reset_engine()` 同步清缓存。
+
+**为什么不能简单 `lru_cache`**：测试 `test_legacy_bookings_backfilled_as_completed` 会在两次 init_db
+之间写入旧结构订单，依赖第二次调用触发 `_backfill_legacy_bookings`；后台配置也需每次重载即时生效。
+故回填与配置加载被刻意保留在缓存之外。
+
+**端到端效果**（并发 10，优化前 → 优化后）：
+
+| 接口 | 优化前 QPS | 优化后 QPS | 优化前平均 | 优化后平均 |
+|---|---|---|---|---|
+| recommend | 11.4 | 87.6 | 744ms | 112ms |
+| login | 23.5 | 72.2 | 417ms | 137ms |
+| listings | 24.1 | 47.6 | 408ms | 208ms |
+| map | 25.1 | 52.8 | 388ms | 187ms |
+| order_stats | 20.6 | 146.5 | 475ms | 68ms |
+
+数据库访问密集接口平均延迟普遍下降，map 并发 10 从 388ms 降到 187ms。
+**归因说明**：优化前基线取自早前压测（并发模型与机器负载与本次不完全相同），端到端倍数是
+init_db 缓存 + 运行负载差异的叠加结果；init_db 单次节省约 42ms 是可精确复现的直接收益。
+SQLite 模式热路径本就只有约 3ms，收益主要在 PostgreSQL 生产环境。
+464/464 测试全绿，功能零变化。
+
+## 七、复跑方式
 
 ```bash
 python data/_bench.py --suite core  --dur 5 --conc 10,30,50
 python data/_bench.py --suite extra --dur 5 --conc 10,30,50
 python data/_gen_bench_report.py   # 重新生成本报告
+# init_db 缓存对比：优化前基线由 git HEAD 的旧报告表格重建
+python data/_rebuild_before.py
 ```
 

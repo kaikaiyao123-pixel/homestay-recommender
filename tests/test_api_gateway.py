@@ -113,11 +113,12 @@ def test_compose_has_all_domain_services():
 
 
 def test_frontend_upstream_is_gateway():
-    """frontend 的 /api/ 与 WebSocket 上游改为网关。"""
+    """frontend 的 /api/ 与 WebSocket 上游改为网关（动态解析 upstream）。"""
     cfg = FRONT_NGINX.read_text(encoding="utf-8")
-    assert "proxy_pass http://gateway:80/api/" in cfg
-    assert "proxy_pass http://gateway:80/api/im/ws" in cfg
-    assert "proxy_pass http://gateway:80/uploads/" in cfg
+    assert "proxy_pass http://gateway_svc/api/" in cfg
+    assert "proxy_pass http://gateway_svc/api/im/ws" in cfg
+    assert "proxy_pass http://gateway_svc/uploads/" in cfg
+    assert "server gateway:80 resolve" in cfg
 
 
 def test_gateway_health_endpoint():
@@ -133,3 +134,63 @@ def test_reverse_injection_detects_wrong_upstream():
     mutated = block.replace("transaction_svc", "listing_svc")
     assert mutated != block, "注入未生效"
     assert "proxy_pass http://transaction_svc" not in mutated, "注入后仍正确，自检形同虚设"
+
+
+# ---- 动态 DNS 守护：容器重建换 IP 后无需手动 nginx -s reload ----
+
+UPSTREAMS = (
+    "user_svc", "listing_svc", "transaction_svc",
+    "ai_svc", "im_svc", "backend_svc",
+)
+
+
+def _upstream_block(cfg, name):
+    start = cfg.index(f"upstream {name}")
+    return cfg[start:cfg.index("}", start) + 1]
+
+
+def _dynamic_dns_ok(cfg, names):
+    """配置是否满足动态 DNS：Docker 内嵌 resolver + 每个 upstream 有 zone 与 resolve。"""
+    if "resolver 127.0.0.11" not in cfg:
+        return False
+    for name in names:
+        block = _upstream_block(cfg, name)
+        if "zone " not in block or "resolve" not in block:
+            return False
+    return True
+
+
+def test_gateway_upstreams_dynamic_resolve():
+    """网关 6 个 upstream 全部启用动态解析（zone + resolve + Docker resolver）。"""
+    cfg = _cfg()
+    assert "resolver 127.0.0.11 valid=10s ipv6=off;" in cfg
+    for name in UPSTREAMS:
+        block = _upstream_block(cfg, name)
+        assert f"zone {name}" in block, f"{name} 缺少 zone（resolve 必需）"
+        assert "resolve" in block, f"{name} 未启用动态解析"
+    # 上游地址端口保持原样，防止改配置时误改端口
+    expected = {
+        "user_svc": "user:8005", "listing_svc": "listing:8004",
+        "transaction_svc": "transaction:8003", "ai_svc": "ai:8001",
+        "im_svc": "im:8002", "backend_svc": "backend:8000",
+    }
+    for name, addr in expected.items():
+        assert addr in _upstream_block(cfg, name), f"{name} 上游地址应为 {addr}"
+
+
+def test_frontend_gateway_upstream_dynamic_resolve():
+    """前端到网关的同源反代也启用动态解析，避免网关重建后 502。"""
+    cfg = FRONT_NGINX.read_text(encoding="utf-8")
+    assert _dynamic_dns_ok(cfg, ("gateway_svc",))
+    block = _upstream_block(cfg, "gateway_svc")
+    assert "server gateway:80 resolve" in block
+
+
+def test_reverse_injection_detects_missing_resolve():
+    """反向注入：去掉某个 upstream 的 resolve 应被动态 DNS 检查捕获。"""
+    cfg = _cfg()
+    block = _upstream_block(cfg, "transaction_svc")
+    mutated_block = block.replace(" resolve;", ";")
+    mutated = cfg.replace(block, mutated_block, 1)
+    assert mutated != cfg, "注入未生效"
+    assert not _dynamic_dns_ok(mutated, UPSTREAMS), "去掉 resolve 后检查仍通过，自检形同虚设"

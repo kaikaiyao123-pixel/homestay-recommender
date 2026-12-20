@@ -77,7 +77,7 @@
 语义逐条对齐原 `get_calendar()`：未建行日期按满房、余量 `max(0,total-booked)`、取区间最小值。
 
 **功能等价实证**：改造前后对 10 组查询（默认/目的地/标签/价格/视野/日期组合）的完整响应逐字节比对，0 处差异。
-467/467 测试全绿，契约零漂移。
+470/470 测试全绿，契约零漂移。
 
 **运维注意**：网关 Nginx upstream 在启动时解析一次服务 IP 并缓存。`docker compose up --build` 重建服务导致 IP 变化后，
 需执行 `docker compose exec gateway nginx -s reload` 刷新，否则会出现 502。日常 `restart`（IP 不变）不受影响。
@@ -87,7 +87,7 @@
 - `docker-compose.yml`：backend / ai / user / listing / transaction 五个服务 command 增加 `--workers ${BACKEND_WORKERS:-4}`
 - `.env.example` / `.env`：新增 `BACKEND_WORKERS=4`，一处调节所有服务的 worker 数
 - im 服务保持单 worker：WebSocket 长连接依赖进程内连接状态，多 worker 会导致连接不一致
-- 多 worker 安全性：初始化逻辑 `init_db`（CREATE IF NOT EXISTS）、`ensure_inventory`（ON CONFLICT DO NOTHING）、`ensure_admin_user`（已存在则更新）均幂等；467/467 测试全绿
+- 多 worker 安全性：初始化逻辑 `init_db`（CREATE IF NOT EXISTS）、`ensure_inventory`（ON CONFLICT DO NOTHING）、`ensure_admin_user`（已存在则更新）均幂等；470/470 测试全绿
 
 ## 六、已修复：init_db 幂等 DDL 每次重复执行
 
@@ -123,7 +123,7 @@
 **归因说明**：优化前基线取自早前压测（并发模型与机器负载与本次不完全相同），端到端倍数是
 init_db 缓存 + 运行负载差异的叠加结果；init_db 单次节省约 42ms 是可精确复现的直接收益。
 SQLite 模式热路径本就只有约 3ms，收益主要在 PostgreSQL 生产环境。
-467/467 测试全绿，功能零变化。
+470/470 测试全绿，功能零变化。
 
 ## 七、已修复：订单列表的封面/房源 N+1 查询
 
@@ -148,7 +148,7 @@ SQLite 模式热路径本就只有约 3ms，收益主要在 PostgreSQL 生产环
 
 **功能等价实证**：6 条不同房源订单，改造前后 `/api/orders` 响应逐字节一致；
 新增 3 项守护测试（列表只批量取一次封面 / 预取 map 不逐行查库 / 详情路径兼容）。
-467/467 测试全绿，功能零变化。
+470/470 测试全绿，功能零变化。
 
 ## 八、复跑方式
 

@@ -42,5 +42,6 @@ data/shots_*/
 data/bench_*.json
 data/map_*.json
 data/initdb_timing.json
+data/orders_timing.json
 design/_*.py
 design/_*.png

@@ -1118,9 +1118,18 @@ def _ns_to_datetime(value: int) -> datetime:
         return datetime.fromtimestamp(0, tz=timezone.utc)
 
 
-def _order_item_from_row(row: dict) -> OrderItem:
-    """把订单行组装成带房源展示信息、状态、支付与可执行动作的 OrderItem。"""
-    listing = get_listing_by_id(row["listing_id"])
+def _order_item_from_row(
+    row: dict,
+    cover_map: dict[int, str] | None = None,
+    listing_map: dict[int, "Listing"] | None = None,
+) -> OrderItem:
+    """把订单行组装成带房源展示信息、状态、支付与可执行动作的 OrderItem。
+
+    cover_map / listing_map 可选：列表接口批量预取后传入，避免逐行查库（N+1）；
+    详情接口不传时回退为单行查询，行为不变。
+    """
+    listing = (listing_map.get(int(row["listing_id"])) if listing_map is not None
+               else get_listing_by_id(row["listing_id"]))
     if row.get("check_in") and row.get("check_out"):
         actions = allowed_actions(
             row.get("status", "confirmed"), row["check_in"], row["check_out"]
@@ -1136,7 +1145,8 @@ def _order_item_from_row(row: dict) -> OrderItem:
         location=listing.location if listing else "",
         price_per_night=listing.price_per_night if listing else 0,
         tags=listing.tags if listing else [],
-        cover_url=cover_for_listings([int(row["listing_id"])]).get(int(row["listing_id"]), ""),
+        cover_url=(cover_map.get(int(row["listing_id"]), "") if cover_map is not None
+                   else cover_for_listings([int(row["listing_id"])]).get(int(row["listing_id"]), "")),
         booked_at=_ns_to_datetime(int(row["created_at"])),
         code=row.get("code") or "",
         check_in=row.get("check_in") or "",
@@ -1182,7 +1192,13 @@ def get_orders(
     expire_no_shows()
     identity = current_identity(request, client_id)
     rows = list_orders(identity.client_id, limit=limit, offset=offset, status=status)
-    items = [_order_item_from_row(row) for row in rows]
+    # 一次批量取封面与房源，避免逐行 cover_for_listings([id]) /
+    # get_listing_by_id（每次都重建 overrides）的 N+1 查询
+    from app.seed import load_all_listings as _all_listings
+
+    cover_map = cover_for_listings([int(row["listing_id"]) for row in rows])
+    listing_map = {item.id: item for item in _all_listings()}
+    items = [_order_item_from_row(row, cover_map=cover_map, listing_map=listing_map) for row in rows]
     return OrderListResponse(
         total=count_orders(identity.client_id, status=status),
         limit=limit,

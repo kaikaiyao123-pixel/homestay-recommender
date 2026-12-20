@@ -40,5 +40,6 @@ uploads/
 data/_*
 data/shots_*/
 data/bench_*.json
+data/map_*.json
 design/_*.py
 design/_*.png

@@ -66,6 +66,7 @@ from app.database import (
     get_available_rooms,
     get_booking_detail,
     get_calendar,
+    get_min_remaining_batch,
     get_order_stats as db_order_stats,
     get_payment,
     get_user_by_name,
@@ -443,7 +444,7 @@ def map_listings(
     if nights > MAX_NIGHTS:
         raise HTTPException(status_code=422, detail=f"单次最多预订 {MAX_NIGHTS} 晚")
     want_tags = [t.strip() for t in tags.split(",") if t.strip()]
-    items = []
+    matched = []
     for listing in load_listings():
         if listing.lat is None or listing.lng is None:
             continue
@@ -459,8 +460,12 @@ def map_listings(
             min_lat, max_lat, min_lng, max_lng = box
             if not (min_lat <= listing.lat <= max_lat and min_lng <= listing.lng <= max_lng):
                 continue
-        days = get_calendar(listing.id, check_in, check_out)
-        remaining = min((d["remaining"] for d in days), default=0)
+        matched.append(listing)
+    # 一次批量查询所有房源的区间最小余量，消除逐房源 get_calendar 的 N+1 查询
+    remaining_map = get_min_remaining_batch(
+        [listing.id for listing in matched], check_in, check_out)
+    items = []
+    for listing in matched:
         items.append({
             "id": listing.id,
             "title": listing.title,
@@ -470,7 +475,7 @@ def map_listings(
             "price_per_night": listing.price_per_night,
             "rating": listing.rating,
             "tags": listing.tags,
-            "available_rooms": remaining,
+            "available_rooms": remaining_map.get(listing.id, 0),
         })
     covers = cover_for_listings([item["id"] for item in items])
     for item in items:

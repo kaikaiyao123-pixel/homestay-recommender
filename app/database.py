@@ -688,6 +688,51 @@ def get_calendar(listing_id: int, start: date, end: date) -> list[dict]:
     return days
 
 
+def get_min_remaining_batch(listing_ids: list[int], start: date, end: date) -> dict[int, int]:
+    """批量版：一次查询多个房源在 [start, end) 的最小每日余量。
+
+    与逐条调用 get_calendar() 再取 min(remaining) 完全等价：
+    - 未建行的日期按 (INITIAL_ROOMS, 0) 满房；
+    - 每晚余量 = max(0, total - booked)，取区间内最小值；
+    - 空 ids 返回空字典。
+    用于消除地图找房等列表接口的 N+1 查询。
+    """
+    if not listing_ids:
+        return {}
+    init_db()
+    start, end = _as_date(start), _as_date(end)
+    ids = list(dict.fromkeys(int(i) for i in listing_ids))
+    dates = []
+    cursor = start
+    while cursor < end:
+        dates.append(_iso(cursor))
+        cursor += timedelta(days=1)
+    placeholders = ",".join(":" + "id%d" % i for i in range(len(ids)))
+    params = {"id%d" % i: lid for i, lid in enumerate(ids)}
+    params["s"] = _iso(start)
+    params["e"] = _iso(end)
+    with _conn() as conn:
+        rows = _exec(conn, """
+            SELECT listing_id, stay_date, total_rooms, booked_rooms
+            FROM room_inventory
+            WHERE listing_id IN (%s) AND stay_date >= :s AND stay_date < :e
+        """ % placeholders, params).fetchall()
+    by_listing: dict[int, dict[str, tuple[int, int]]] = {lid: {} for lid in ids}
+    for row in rows:
+        lid = int(row[0])
+        if lid in by_listing:
+            by_listing[lid][str(row[1])] = (int(row[2]), int(row[3]))
+    out: dict[int, int] = {}
+    for lid in ids:
+        day_map = by_listing[lid]
+        remaining = []
+        for d in dates:
+            total, booked = day_map.get(d, (INITIAL_ROOMS, 0))
+            remaining.append(max(0, total - booked))
+        out[lid] = min(remaining) if remaining else 0
+    return out
+
+
 def _booking_to_dict(row, remaining_rooms: int | None = None) -> dict:
     data = dict(row._mapping)
     data["remaining_rooms"] = int(remaining_rooms or 0)

@@ -75,6 +75,116 @@ body { background: #f7f8fa; -webkit-font-smoothing: antialiased; }
 .btn.ghost:hover, .btn.danger:hover { background: #f9fafb; }
 .result h3 { color: var(--ink); font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* ==== 简约精致增强层（UI Polish Layer） ==== */
+/* ===================================================================
+   简约精致增强层（UI Polish Layer）v2
+   追加在原有样式之后，通过层叠覆盖提升质感，不改动任何既有规则。
+   目标：更清晰的排版层次、留白、配色、柔和阴影与微交互，保持简约不花哨。
+   =================================================================== */
+
+/* 1) 设计令牌：精致灰阶 / 阴影 / 圆角 / 过渡曲线 */
+:root {
+  --p-ink: #0f172a;
+  --p-ink-2: #475569;
+  --p-ink-3: #94a3b8;
+  --p-line: #e8edf3;
+  --p-line-strong: #d7dee8;
+  --p-surface-2: #f8fafc;
+  --p-brand-tint: #eff4ff;
+  --p-brand-soft: #dbe7ff;
+  --p-shadow-1: 0 1px 2px rgba(15, 23, 42, .04), 0 1px 3px rgba(15, 23, 42, .03);
+  --p-shadow-2: 0 1px 2px rgba(15, 23, 42, .04), 0 8px 28px rgba(15, 23, 42, .07);
+  --p-shadow-3: 0 2px 4px rgba(15, 23, 42, .05), 0 16px 44px rgba(15, 23, 42, .11);
+  --p-ease: cubic-bezier(.2, .7, .3, 1);
+}
+
+/* 2) 字体渲染与排版层次 */
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  color: var(--p-ink);
+  letter-spacing: .005em;
+}
+h1, h2, h3, h4 { letter-spacing: -.015em; color: var(--p-ink); font-weight: 600; }
+
+/* 3) 顶部栏：保持纯色，增强排版呼吸感与细腻分隔 */
+header {
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .10) inset, 0 4px 20px rgba(15, 23, 42, .10);
+}
+/* 关键：header 内标题/副标题必须保持白色（上面 h1 全局 color 会覆盖继承值） */
+header h1, header h2, header h3, header p, header a, header button { color: #fff; }
+header h1 { letter-spacing: .03em; font-weight: 650; }
+header p { letter-spacing: .02em; opacity: .82; }
+
+/* 4) 卡片 / 面板：更大圆角 + 柔和分层阴影 */
+.panel, .card, .modal-content {
+  border-color: var(--p-line);
+  border-radius: 16px;
+  box-shadow: var(--p-shadow-2);
+  transition: box-shadow .22s var(--p-ease), transform .22s var(--p-ease), border-color .22s var(--p-ease);
+}
+.panel h2 { font-size: 18px; font-weight: 600; }
+
+/* 5) 房源卡：hover 轻微抬升（微交互）*/
+.card:hover { transform: translateY(-3px); box-shadow: var(--p-shadow-3); border-color: var(--p-line-strong); }
+
+/* 6) 表单控件：更精致的边框与聚焦反馈 */
+input, select, textarea {
+  border-color: var(--p-line-strong);
+  border-radius: 9px;
+  transition: border-color .18s var(--p-ease), box-shadow .18s var(--p-ease);
+}
+input:focus, select:focus, textarea:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, .12);
+}
+label { color: var(--p-ink-2); font-weight: 600; letter-spacing: .01em; }
+
+/* 7) 按钮：更饱满的质感 + 聚焦环 */
+button, .auth-btn, .chip, .tab {
+  transition: background .18s var(--p-ease), color .18s var(--p-ease),
+              border-color .18s var(--p-ease), box-shadow .18s var(--p-ease), transform .18s var(--p-ease);
+}
+button:focus-visible, .auth-btn:focus-visible, .chip:focus-visible, .tab:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+button.submit, .btn.primary {
+  border-radius: 10px; font-weight: 600;
+  box-shadow: 0 2px 4px rgba(37, 99, 235, .18), 0 6px 14px rgba(37, 99, 235, .12);
+}
+button.submit:hover, .btn.primary:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 8px rgba(37, 99, 235, .22), 0 10px 22px rgba(37, 99, 235, .16);
+}
+
+/* 8) 标签 / chip：更细腻的配色 */
+.tag { background: var(--p-surface-2); color: var(--p-ink-2); border: 1px solid var(--p-line); }
+.reason { background: var(--p-brand-tint); color: var(--primary-dark); }
+
+/* 9) 价格 / 强调色：更沉稳 */
+.price { letter-spacing: -.015em; font-weight: 600; }
+
+/* 10) 登录/收银台卡片：更柔和的品牌色阴影 */
+body > .card, .card { box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 12px 34px rgba(37, 99, 235, .10); }
+
+/* 11) 滚动条：精致 */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; border: 3px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: #94a3b8; background-clip: content-box; }
+
+/* 12) 文本选择 */
+::selection { background: var(--p-brand-soft); color: var(--p-ink); }
+
+/* 13) 尊重减少动效偏好 */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: .001ms !important; animation-duration: .001ms !important; }
+  .card:hover, button.submit:hover, .btn.primary:hover { transform: none !important; }
+}
 </style>
 </head>
 <body>

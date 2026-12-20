@@ -79,8 +79,10 @@
 **功能等价实证**：改造前后对 10 组查询（默认/目的地/标签/价格/视野/日期组合）的完整响应逐字节比对，0 处差异。
 470/470 测试全绿，契约零漂移。
 
-**运维注意**：网关 Nginx upstream 在启动时解析一次服务 IP 并缓存。`docker compose up --build` 重建服务导致 IP 变化后，
-需执行 `docker compose exec gateway nginx -s reload` 刷新，否则会出现 502。日常 `restart`（IP 不变）不受影响。
+**运维注意（已根治）**：早期网关 Nginx upstream 只在启动时解析一次服务 IP 并缓存，容器重建换 IP 后需手动
+`docker compose exec gateway nginx -s reload`，否则会出现 502。现已在 gateway 6 个 upstream 与 frontend 的
+`gateway_svc` 启用动态 DNS（Docker 内嵌 `resolver 127.0.0.11` + upstream `zone` + `server ... resolve`，TTL 10s），
+容器重建换 IP 后自动重新解析。实测占住旧 IP 重建容器：网关约 17s、前端约 5s 自动恢复，无需手动 reload。
 
 ## 五、配置变更
 

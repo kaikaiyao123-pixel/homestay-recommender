@@ -130,7 +130,7 @@ services:
       dockerfile: backend.Dockerfile
     container_name: homestay-transaction
     restart: unless-stopped
-    command: ["sh", "-c", "uvicorn services.transaction.main:app --host 0.0.0.0 --port 8003"]
+    command: ["sh", "-c", "uvicorn services.transaction.main:app --host 0.0.0.0 --port 8003 --workers ${BACKEND_WORKERS:-4}"]
     environment:
       DATABASE_URL: postgresql+pg8000://${POSTGRES_USER:-homestay}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-homestay}
       JWT_SECRET: ${JWT_SECRET:?请在 .env 中设置 JWT_SECRET}
@@ -160,7 +160,7 @@ services:
       dockerfile: backend.Dockerfile
     container_name: homestay-listing
     restart: unless-stopped
-    command: ["sh", "-c", "uvicorn services.listing.main:app --host 0.0.0.0 --port 8004"]
+    command: ["sh", "-c", "uvicorn services.listing.main:app --host 0.0.0.0 --port 8004 --workers ${BACKEND_WORKERS:-4}"]
     environment:
       DATABASE_URL: postgresql+pg8000://${POSTGRES_USER:-homestay}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-homestay}
       JWT_SECRET: ${JWT_SECRET:?请在 .env 中设置 JWT_SECRET}

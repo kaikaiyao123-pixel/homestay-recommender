@@ -47,6 +47,7 @@ data/covers_timing.json
 data/rooms_timing.json
 data/login_admin_timing.json
 data/im_timing.json
+data/admin_lists_timing.json
 data/bench_rooms_before.json
 data/bench_core_rooms_after.json
 design/_*.py

@@ -2261,12 +2261,17 @@ def _ns_to_iso(ns) -> str:
         return ""
 
 
+def _usernames_from_conn(conn) -> dict[str, str]:
+    """在已有事务内取 client_id -> 用户名映射，避免为映射单独开连接。"""
+    rows = _exec(conn, "SELECT id, username FROM users").fetchall()
+    return {"u_" + str(r[0]): str(r[1]) for r in rows}
+
+
 def _usernames() -> dict[str, str]:
     """client_id -> 用户名映射；游客/历史身份显示原标识。"""
     init_db()
     with _conn() as conn:
-        rows = _exec(conn, "SELECT id, username FROM users").fetchall()
-    return {"u_" + str(r[0]): str(r[1]) for r in rows}
+        return _usernames_from_conn(conn)
 
 
 def admin_overview() -> dict:
@@ -2375,7 +2380,7 @@ def admin_alerts() -> dict:
             SELECT payment_no, booking_id, status, amount FROM payments
             WHERE status IN ('failed', 'refund_pending') ORDER BY id DESC LIMIT 20
         """).fetchall()
-    names = _usernames()
+        names = _usernames_from_conn(conn)
     def named(rows):
         return [{**dict(r._mapping), "username": names.get(str(r._mapping["client_id"]),
                                                           str(r._mapping["client_id"]))}
@@ -2510,24 +2515,35 @@ def admin_force_refund(order_id: int, actor: str = "admin") -> tuple[bool, dict]
 def admin_list_payments(limit: int = 20, offset: int = 0, status: str = "",
                         keyword: str = "") -> tuple[int, list[dict]]:
     """支付单流水（金额同时给出分与元）。"""
+    init_db()
+    where, params = [], {}
+    if status:
+        where.append("p.status = :st")
+        params["st"] = status
+    kw = keyword.strip().lower()
+    if kw:
+        where.append("(LOWER(COALESCE(p.payment_no, '')) LIKE :kw "
+                     "OR LOWER(COALESCE(b.code, '')) LIKE :kw)")
+        params["kw"] = "%" + kw + "%"
+    clause = (" WHERE " + " AND ".join(where)) if where else ""
+    lim = max(1, min(limit, 100))
+    off = max(0, offset)
     with _conn() as conn:
+        total = int(_exec(conn, "SELECT COUNT(*) FROM payments p "
+                                "LEFT JOIN bookings b ON b.id = p.booking_id" + clause,
+                          params).fetchone()[0])
         rows = _exec(conn, """
             SELECT p.*, b.code AS booking_code, b.client_id, b.status AS booking_status
             FROM payments p LEFT JOIN bookings b ON b.id = p.booking_id
-            ORDER BY p.id DESC
-        """).fetchall()
-    kw = keyword.strip().lower()
+        """ + clause + " ORDER BY p.id DESC LIMIT :lim OFFSET :off",
+            {**params, "lim": lim, "off": off}).fetchall()
     out = []
     for r in rows:
         m = dict(r._mapping)
-        if status and str(m["status"]) != status:
-            continue
-        if kw and kw not in str(m["payment_no"]).lower() and kw not in str(m.get("booking_code") or "").lower():
-            continue
         m["amount_yuan"] = int(m["amount"] or 0) / 100
         m["created_at_iso"] = _ns_to_iso(m.get("created_at"))
         out.append(m)
-    return len(out), out[offset:offset + max(1, min(limit, 100))]
+    return total, out
 
 
 def admin_finance_summary() -> dict:
@@ -2550,34 +2566,44 @@ def admin_finance_summary() -> dict:
 
 def admin_list_feedback(limit: int = 50, offset: int = 0) -> tuple[int, list[dict]]:
     """全用户反馈只读视图。"""
-    names = _usernames()
+    init_db()
+    lim = max(1, min(limit, 100))
+    off = max(0, offset)
     with _conn() as conn:
-        rows = _exec(conn, "SELECT * FROM feedback ORDER BY updated_at DESC, id DESC").fetchall()
+        total = int(_exec(conn, "SELECT COUNT(*) FROM feedback").fetchone()[0])
+        rows = _exec(conn, "SELECT * FROM feedback ORDER BY updated_at DESC, id DESC "
+                           "LIMIT :lim OFFSET :off", {"lim": lim, "off": off}).fetchall()
+        names = _usernames_from_conn(conn)
     out = []
     for r in rows:
         m = dict(r._mapping)
         m["username"] = names.get(str(m["client_id"]), str(m["client_id"]))
         m["updated_at_iso"] = _ns_to_iso(m["updated_at"])
         out.append(m)
-    return len(out), out[offset:offset + max(1, min(limit, 100))]
+    return total, out
 
 
 def admin_list_chat_sessions(limit: int = 50, offset: int = 0) -> tuple[int, list[dict]]:
     """客服会话只读视图（含消息数）。"""
-    names = _usernames()
+    init_db()
+    lim = max(1, min(limit, 100))
+    off = max(0, offset)
     with _conn() as conn:
+        total = int(_exec(conn, "SELECT COUNT(*) FROM chat_sessions").fetchone()[0])
         rows = _exec(conn, """
             SELECT s.id, s.client_id, s.created_at,
                    (SELECT COUNT(*) FROM chat_messages m WHERE m.session_id = s.id) AS message_count
-            FROM chat_sessions s ORDER BY s.created_at DESC
-        """).fetchall()
+            FROM chat_sessions s ORDER BY s.created_at DESC, s.id DESC
+            LIMIT :lim OFFSET :off
+        """, {"lim": lim, "off": off}).fetchall()
+        names = _usernames_from_conn(conn)
     out = []
     for r in rows:
         m = dict(r._mapping)
         m["username"] = names.get(str(m["client_id"]), str(m["client_id"]))
         m["created_at_iso"] = _ns_to_iso(m["created_at"])
         out.append(m)
-    return len(out), out[offset:offset + max(1, min(limit, 100))]
+    return total, out
 
 
 def admin_chat_messages(session_id: str, limit: int = 100) -> list[dict]:

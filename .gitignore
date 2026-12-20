@@ -39,5 +39,6 @@ uploads/
 # 一次性生成脚本/探针与视觉改造临时产物（成果已落到 frontend/，无需入库）
 data/_*
 data/shots_*/
+data/bench_*.json
 design/_*.py
 design/_*.png

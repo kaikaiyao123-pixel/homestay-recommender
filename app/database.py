@@ -1737,19 +1737,28 @@ def list_listing_images(listing_id: int) -> list[dict]:
 
 
 def cover_for_listings(listing_ids: list[int]) -> dict[int, str]:
-    """批量取封面 URL（列表页/订单/地图用，避免 N+1）。"""
+    """批量取封面 URL（列表页/订单/地图用，避免 N+1）。
+
+    一次 SQL 取全部房源的图片，再在内存中按「封面优先、排序号升序、id 升序」
+    取每个房源的第一张，语义与逐条 `ORDER BY ... LIMIT 1` 完全等价。
+    """
     init_db()
     if not listing_ids:
         return {}
-    out: dict[int, str] = {}
+    ids = list(dict.fromkeys(int(i) for i in listing_ids))
+    placeholders = ",".join(":id%d" % i for i in range(len(ids)))
+    params = {"id%d" % i: lid for i, lid in enumerate(ids)}
     with _conn() as conn:
-        for lid in listing_ids:
-            row = _exec(conn, """
-                SELECT filename FROM listing_images
-                WHERE listing_id = :lid ORDER BY is_cover DESC, sort_order ASC, id ASC LIMIT 1
-            """, {"lid": lid}).fetchone()
-            if row:
-                out[lid] = "/uploads/" + str(row[0])
+        rows = _exec(conn, """
+            SELECT listing_id, filename FROM listing_images
+            WHERE listing_id IN (%s)
+            ORDER BY listing_id ASC, is_cover DESC, sort_order ASC, id ASC
+        """ % placeholders, params).fetchall()
+    out: dict[int, str] = {}
+    for row in rows:
+        lid = int(row[0])
+        if lid not in out:
+            out[lid] = "/uploads/" + str(row[1])
     return out
 
 

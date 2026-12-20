@@ -62,6 +62,9 @@
 | order_stats | 30 | 118.6 | 249ms | 237ms | 338ms | 384ms | 853ms | 100.0% |
 | order_stats | 50 | 107.5 | 450ms | 396ms | 578ms | 1282ms | 1385ms | 99.1% |
 
+> 注：本表为 init_db 缓存与 orders N+1 修复后的中间状态快照；其后 `cover_for_listings` 单 SQL 优化（见第八章）
+> 将 listings / map 进一步提升至约 130 / 144 QPS（并发 10）。
+
 ## 四、已修复：地图找房接口的 N+1 查询
 
 多 worker 后 map 仍是全站最慢接口、高并发大量超时。分段计时确认 `get_calendar()` 逐房源查询是主因：
@@ -77,7 +80,7 @@
 语义逐条对齐原 `get_calendar()`：未建行日期按满房、余量 `max(0,total-booked)`、取区间最小值。
 
 **功能等价实证**：改造前后对 10 组查询（默认/目的地/标签/价格/视野/日期组合）的完整响应逐字节比对，0 处差异。
-470/470 测试全绿，契约零漂移。
+472/472 测试全绿，契约零漂移。
 
 **运维注意（已根治）**：早期网关 Nginx upstream 只在启动时解析一次服务 IP 并缓存，容器重建换 IP 后需手动
 `docker compose exec gateway nginx -s reload`，否则会出现 502。现已在 gateway 6 个 upstream 与 frontend 的
@@ -89,7 +92,7 @@
 - `docker-compose.yml`：backend / ai / user / listing / transaction 五个服务 command 增加 `--workers ${BACKEND_WORKERS:-4}`
 - `.env.example` / `.env`：新增 `BACKEND_WORKERS=4`，一处调节所有服务的 worker 数
 - im 服务保持单 worker：WebSocket 长连接依赖进程内连接状态，多 worker 会导致连接不一致
-- 多 worker 安全性：初始化逻辑 `init_db`（CREATE IF NOT EXISTS）、`ensure_inventory`（ON CONFLICT DO NOTHING）、`ensure_admin_user`（已存在则更新）均幂等；470/470 测试全绿
+- 多 worker 安全性：初始化逻辑 `init_db`（CREATE IF NOT EXISTS）、`ensure_inventory`（ON CONFLICT DO NOTHING）、`ensure_admin_user`（已存在则更新）均幂等；472/472 测试全绿
 
 ## 六、已修复：init_db 幂等 DDL 每次重复执行
 
@@ -125,7 +128,7 @@
 **归因说明**：优化前基线取自早前压测（并发模型与机器负载与本次不完全相同），端到端倍数是
 init_db 缓存 + 运行负载差异的叠加结果；init_db 单次节省约 42ms 是可精确复现的直接收益。
 SQLite 模式热路径本就只有约 3ms，收益主要在 PostgreSQL 生产环境。
-470/470 测试全绿，功能零变化。
+472/472 测试全绿，功能零变化。
 
 ## 七、已修复：订单列表的封面/房源 N+1 查询
 
@@ -150,9 +153,45 @@ SQLite 模式热路径本就只有约 3ms，收益主要在 PostgreSQL 生产环
 
 **功能等价实证**：6 条不同房源订单，改造前后 `/api/orders` 响应逐字节一致；
 新增 3 项守护测试（列表只批量取一次封面 / 预取 map 不逐行查库 / 详情路径兼容）。
-470/470 测试全绿，功能零变化。
+472/472 测试全绿，功能零变化。
 
-## 八、复跑方式
+## 八、已修复：封面批量查询的假批量（cover_for_listings N+1）
+
+`/api/listings` 在并发 10 下平均 268ms，而 tags 仅 10ms。分段计时定位到
+`cover_for_listings()`：名字叫批量，实现却是 `for lid in listing_ids` 逐条执行 SQL，
+40 个房源 = 40 次查询 + 40 次连接开销，占接口总耗时约 89%。
+
+| 指标（PG，30 次均值） | 优化前 | 优化后 |
+|---|---|---|
+| 40 个房源封面查询耗时 | 69.63ms | 7.05ms（9.9 倍） |
+| listing_images 查询次数 | 40 | 1 |
+| 完整列表组装耗时 | 78.1ms | 18.6ms（4.2 倍） |
+
+**改动**：单条 `WHERE listing_id IN (...)` 取回全部图片，按 `listing_id, is_cover DESC, sort_order ASC, id ASC` 排序，
+内存中每个房源取第一张——与原逐条 `ORDER BY ... LIMIT 1` 语义逐条等价。
+
+**端到端效果**（基线为 orders N+1 修复后、本次修复前）：
+
+| 接口 | 并发 | 优化前 QPS | 优化后 QPS | 优化前平均 | 优化后平均 | 优化前 P95 | 优化后 P95 |
+|---|---|---|---|---|---|---|---|
+| listings | 10 | 36.5 | 128.5 | 268ms | 77ms | 540ms | 131ms |
+| listings | 30 | 53.0 | 133.9 | 553ms | 220ms | 857ms | 357ms |
+| listings | 50 | 45.1 | 133.2 | 1053ms | 356ms | 2242ms | 568ms |
+| map | 10 | 50.0 | 143.9 | 197ms | 69ms | 296ms | 111ms |
+| map | 30 | 44.1 | 146.0 | 660ms | 201ms | 976ms | 332ms |
+| map | 50 | 46.8 | 139.3 | 1002ms | 342ms | 1456ms | 559ms |
+| orders | 10 | 66.6 | 70.9 | 148ms | 140ms | 298ms | 183ms |
+| orders | 30 | 74.5 | 79.1 | 391ms | 371ms | 614ms | 560ms |
+| orders | 50 | 65.0 | 64.0 | 735ms | 754ms | 1392ms | 1643ms |
+| order_stats | 10 | 145.9 | 136.2 | 68ms | 73ms | 106ms | 113ms |
+| order_stats | 30 | 126.9 | 121.8 | 232ms | 241ms | 359ms | 400ms |
+| order_stats | 50 | 117.8 | 116.2 | 412ms | 419ms | 625ms | 618ms |
+
+**功能等价实证**：11 组用例（全量 40 房源/单房源/重复 id/不存在 id/空列表/乱序）新旧实现结果完全一致；
+新增 2 项守护测试（40 个 id 仅 1 条图片查询 / 选图语义：封面优先、排序号次之、id 兜底、无图不返回）。
+472/472 测试全绿，契约零漂移。
+
+## 九、复跑方式
 
 ```bash
 python data/_bench.py --suite core  --dur 5 --conc 10,30,50

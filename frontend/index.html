@@ -178,156 +178,190 @@ button.submit.ai:hover { background: #6d28d9; }
 .map-card-actions button.primary { background: #059669; border-color: #059669; color: #fff; }
 .map-card-actions button:disabled { background: #9ca3af; border-color: #9ca3af; cursor: default; }
 
-/* ==== 极简视觉层（扁平克制、纯色、细边框，仅样式）==== */
+/* ==== 本地生活风格视觉层 ==== */
+/* ===================================================================
+   本地生活风格视觉层 · 外卖式视觉语言
+   亮黄顶栏 + 定位/搜索条 + 彩色圆形金刚区 + 横排商家卡片流
+   借鉴本地生活服务通用视觉语言，不使用任何品牌 logo/商标/文案。
+   追加在原始样式之后，层叠覆盖；不动 JS 逻辑、DOM 功能元素与地图合规配置。
+   =================================================================== */
 :root {
-  --ink: #101828; --ink-2: #475467; --line: #e4e7ec; --brand: #2563eb;
-  --ok: #12b76a; --warn: #f79009; --danger: #f04438; --violet: #7f56d9;
+  --mt-yellow: #ffd100;
+  --mt-yellow-deep: #ffc300;
+  --mt-ink: #2b2315;
+  --mt-ink-2: #6b5f45;
+  --mt-line: #f0e6cc;
+  --mt-price: #ff4d2e;
+  --mt-bg: #fff9e8;
+  --mt-card: #ffffff;
+  --mt-radius: 16px;
+  --mt-shadow: 0 2px 6px rgba(90, 70, 20, .06), 0 10px 28px rgba(90, 70, 20, .10);
+  --mt-ease: cubic-bezier(.2, .7, .3, 1);
 }
-body { background: #f7f8fa; color: var(--ink); -webkit-font-smoothing: antialiased; }
-/* 品牌头：纯色，无渐变无光晕 */
-header { background: var(--brand); padding: 30px 20px 26px; }
-header h1 { font-size: 25px; font-weight: 600; letter-spacing: -.01em; }
-header p { font-size: 14px; opacity: .9; }
-.auth-btn { transition: background .15s; }
-.auth-btn:hover { background: #f3f4f6; }
-.auth-btn.ghost:hover { background: rgba(255,255,255,.16); }
-main { max-width: 1100px; }
-.panel { border: 1px solid var(--line); border-radius: 12px; padding: 24px; }
-.panel h2 { font-size: 18px; font-weight: 600; color: var(--ink); }
-input, select { border-color: var(--line); border-radius: 8px; transition: border-color .15s; }
-input:focus, select:focus { outline: none; border-color: var(--brand); }
-.chip { transition: border-color .15s, color .15s; border-color: var(--line); }
-.chip:hover { border-color: var(--brand); color: var(--brand); }
-button.submit { border-radius: 8px; transition: background .15s; }
-button.submit:hover { background: var(--primary-dark); }
-.grid { gap: 16px; }
-.card { border: 1px solid var(--line); border-radius: 12px; }
-.card-body h3 { font-size: 16px; font-weight: 600; }
-.price { font-weight: 600; font-size: 16px; }
-.tag { background: #f2f4f7; color: var(--ink-2); border-radius: 5px; }
-.reason { background: #eff6ff; color: #1d4ed8; border-radius: 6px; }
-.book-btn { border-radius: 7px; }
-.order-card, .agent-panel { border-color: var(--line); }
-.agent-panel { border-radius: 10px; background: #faf5ff; }
-.modal-content { border-radius: 12px; padding: 28px; }
-.chat-fab { background: var(--brand); transition: background .15s; }
-.chat-fab:hover { background: var(--primary-dark); }
-.chat-panel { border: 1px solid var(--line); border-radius: 12px; }
-.chat-head { background: var(--brand); }
-.map-card { border: 1px solid var(--line); border-radius: 10px; }
+* { -webkit-tap-highlight-color: transparent; }
+body { background: #f6f5f2; color: var(--mt-ink); }
+
+/* ---- 顶栏：外卖亮黄 ---- */
+header {
+  background: linear-gradient(180deg, #ffd428 0%, var(--mt-yellow) 100%);
+  color: var(--mt-ink);
+  padding: 10px 16px 18px;
+  text-align: left;
+  box-shadow: none;
+}
+header h1, header h2, header h3, header p, header a, header button { color: var(--mt-ink); }
+header h1 { font-size: 17px; font-weight: 800; margin: 10px 0 2px; letter-spacing: -.02em; }
+header p { font-size: 12px; opacity: .7; margin: 0; }
+.auth-bar { gap: 6px; margin-bottom: 2px; }
+.auth-btn { background: rgba(255,255,255,.85); color: var(--mt-ink); border: 1px solid rgba(43,35,21,.12); border-radius: 999px; padding: 5px 12px; font-size: 12px; font-weight: 600; }
+.auth-btn.ghost { background: transparent; border-color: rgba(43,35,21,.3); }
+.auth-btn:hover { background: #fff; }
+.auth-btn.ghost:hover { background: rgba(255,255,255,.5); }
+.auth-status { color: var(--mt-ink); font-weight: 700; font-size: 13px; }
+
+/* ---- 定位 + 搜索条（外卖顶栏视觉，纯装饰/锚点跳转）---- */
+.mt-loc { display: flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 800; margin: 8px 0 8px; }
+.mt-loc svg { width: 14px; height: 14px; flex: none; }
+.mt-search {
+  display: flex; align-items: center; gap: 8px;
+  background: #fff; border-radius: 999px; padding: 9px 14px;
+  color: #9a8f6b; font-size: 13px; text-decoration: none;
+  box-shadow: 0 2px 8px rgba(90,70,20,.12);
+}
+.mt-search svg { width: 16px; height: 16px; flex: none; }
+.mt-search:hover { color: var(--mt-ink); }
+.mt-search:focus-visible { outline: 2px solid var(--mt-ink); outline-offset: 2px; }
+
+/* ---- 金刚区：彩色圆形图标（外卖式两行分类）---- */
+.kingkong {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px 6px;
+  margin: 18px 0 2px;
+  padding: 0 2px;
+}
+.kk-item {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  background: none; border: none; cursor: pointer; padding: 4px 2px;
+  color: var(--mt-ink); font-size: 13px; font-weight: 700;
+  transition: transform .18s var(--mt-ease);
+}
+.kk-item:hover { transform: translateY(-2px); }
+.kk-item:focus-visible { outline: 2px solid var(--mt-ink); outline-offset: 2px; border-radius: 12px; }
+.kk-icon {
+  width: 50px; height: 50px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 3px 10px rgba(90,70,20,.16);
+}
+.kk-icon svg { width: 27px; height: 27px; stroke: #fff; }
+.kk-item:nth-child(1) .kk-icon { background: linear-gradient(135deg, #57b7ff, #2f8fe6); }
+.kk-item:nth-child(2) .kk-icon { background: linear-gradient(135deg, #4fd1c5, #22a899); }
+.kk-item:nth-child(3) .kk-icon { background: linear-gradient(135deg, #7bd66e, #48b64a); }
+.kk-item:nth-child(4) .kk-icon { background: linear-gradient(135deg, #b197fc, #8459e6); }
+.kk-item:nth-child(5) .kk-icon { background: linear-gradient(135deg, #ffb35c, #f58a1f); }
+.kk-item:nth-child(6) .kk-icon { background: linear-gradient(135deg, #5b8def, #334bc4); }
+.kk-item:nth-child(7) .kk-icon { background: linear-gradient(135deg, #ff8fb1, #ef5a86); }
+.kk-item:nth-child(8) .kk-icon { background: linear-gradient(135deg, #c9975a, #a06a2c); }
+.kk-item.active .kk-icon { background: var(--mt-ink); }
+.kk-item.active .kk-icon svg { stroke: var(--mt-yellow); }
+.kk-item.active { color: var(--mt-ink); }
+
+/* ---- 主体与面板 ---- */
+main { max-width: 1120px; margin: 16px auto 40px; }
+.panel { border: 1px solid var(--mt-line); border-radius: var(--mt-radius); padding: 20px; box-shadow: var(--mt-shadow); background: var(--mt-card); }
+.panel h2 { font-size: 18px; font-weight: 800; color: var(--mt-ink); }
+.panel h2::before { content: ''; display: inline-block; width: 4px; height: 17px; border-radius: 3px; background: var(--mt-yellow-deep); margin-right: 9px; vertical-align: -2px; }
+
+/* ---- 表单控件 ---- */
+label { color: var(--mt-ink-2); font-weight: 600; }
+input, select { border: 1px solid var(--mt-line); border-radius: 10px; background: #fffdf7; }
+input:focus, select:focus { outline: none; border-color: var(--mt-yellow-deep); box-shadow: 0 0 0 3px rgba(255,193,0,.22); }
+.chip { border-radius: 999px; border-color: var(--mt-line); font-weight: 600; }
+.chip:hover { border-color: var(--mt-yellow-deep); color: var(--mt-ink); background: #fff8dd; }
+.chip.active { background: var(--mt-yellow); color: var(--mt-ink); border-color: var(--mt-yellow-deep); font-weight: 700; }
+
+/* ---- 主按钮：暖黄 CTA ---- */
+button.submit { border-radius: 999px; font-weight: 800; background: var(--mt-yellow); color: var(--mt-ink); border: 1px solid var(--mt-yellow-deep); box-shadow: 0 3px 0 #e0a800; }
+button.submit:hover { background: var(--mt-yellow-deep); transform: translateY(-1px); }
+button.submit.ai { background: var(--mt-ink); color: var(--mt-yellow); border-color: var(--mt-ink); box-shadow: 0 3px 0 #000; }
+button.submit.ai:hover { background: #3d3220; }
+
+/* ---- 结果区标题 ---- */
+.results-head h2 { font-size: 20px; font-weight: 800; }
+.view-switch { border-radius: 999px; border-color: var(--mt-line); }
+.view-btn.active { background: var(--mt-yellow); color: var(--mt-ink); font-weight: 700; }
+#result-count { color: var(--mt-price); }
+
+/* ---- 商家卡片流：横排（左图右信息）+ 橙色价格 + 满减标签 ---- */
+.grid { gap: 12px; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); }
+.card {
+  display: grid;
+  grid-template-columns: 118px 1fr;
+  border: 1px solid var(--mt-line);
+  border-radius: var(--mt-radius);
+  box-shadow: var(--mt-shadow);
+  overflow: hidden;
+  transition: transform .22s var(--mt-ease), box-shadow .22s var(--mt-ease);
+}
+.card:hover { transform: translateY(-3px); box-shadow: 0 4px 10px rgba(90,70,20,.10), 0 18px 44px rgba(90,70,20,.14); }
+.card-img { height: 100%; min-height: 150px; border-radius: 0; position: relative; }
+.card-img::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 34px; background: linear-gradient(transparent, rgba(0,0,0,.16)); pointer-events: none; }
+.card-body { padding: 12px 14px 14px; }
+.card-body h3 { font-size: 15px; font-weight: 800; color: var(--mt-ink); margin: 0 0 4px; line-height: 1.35; }
+.loc { color: var(--mt-ink-2); font-size: 12px; }
+.price { color: var(--mt-price); font-weight: 800; font-size: 20px; letter-spacing: -.02em; margin: 6px 0 4px; }
+.price::first-letter { font-size: 14px; }
+.rooms { color: var(--mt-ink-2); font-size: 12px; }
+.rooms .room-num { color: var(--mt-price); font-weight: 800; }
+.tag { background: #fff0ec; color: var(--mt-price); border: 1px solid #ffd0c4; border-radius: 4px; font-size: 10px; font-weight: 700; padding: 1px 6px; }
+.reason { background: #fff7e6; color: #b45309; border-radius: 4px; font-size: 10px; }
+.actions { margin-top: 8px; }
+.actions button { border-radius: 8px; border-color: var(--mt-line); font-size: 11px; padding: 5px 0; }
+.actions button.recorded, .actions button:hover { background: var(--mt-yellow); color: var(--mt-ink); border-color: var(--mt-yellow-deep); }
+.book-btn { background: linear-gradient(90deg, #ff7a45, var(--mt-price)); border-radius: 999px; font-weight: 800; box-shadow: 0 3px 0 #c9331a; margin-top: 10px; }
+.book-btn:hover:not(:disabled) { filter: brightness(1.05); transform: translateY(-1px); }
+.book-btn:disabled { background: #c9c4ba; box-shadow: none; }
+
+/* ---- 订单 / 详情 / Agent / 地图浮层：暖色协调 ---- */
+.order-card, .agent-panel, .map-card, .modal-content { border-color: var(--mt-line); border-radius: var(--mt-radius); }
+.agent-badge { background: #fff0d0; color: #a86a00; }
+.agent-step { border-left-color: var(--mt-yellow-deep); }
+.agent-step b, .agent-step .thought { color: var(--mt-ink); }
+.st-confirmed { background: #fff3c4; color: #8a6d1f; }
+.status-badge { font-weight: 700; }
+.timeline { border-left-color: var(--mt-yellow-deep); }
+.timeline-item b { color: #a86a00; }
+.map-card-total { color: var(--mt-price); }
+.map-card-actions button.primary { background: var(--mt-price); border-color: var(--mt-price); }
+
+/* ---- 客服：暖黄协调 ---- */
+.chat-fab { background: var(--mt-ink); box-shadow: 0 4px 16px rgba(43,35,21,.35); }
+.chat-fab:hover { background: #3d3220; }
+.chat-fab svg { stroke: var(--mt-yellow); }
+.chat-head { background: var(--mt-yellow); color: var(--mt-ink); }
+.chat-head .close { color: var(--mt-ink); }
+.chat-msg.user .bubble { background: var(--mt-yellow); color: var(--mt-ink); }
+.chat-tab.active { color: var(--mt-ink); border-bottom-color: var(--mt-yellow-deep); font-weight: 700; }
+.listing-ref { color: var(--mt-price); }
+.chat-quick button:hover { border-color: var(--mt-yellow-deep); color: var(--mt-ink); }
+
+/* ---- 交互反馈与可访问性 ---- */
+button:focus-visible, a:focus-visible, .chip:focus-visible { outline: 2px solid var(--mt-ink); outline-offset: 2px; }
+::-webkit-scrollbar-thumb { background: #e3c86a; }
+::selection { background: var(--mt-yellow); color: var(--mt-ink); }
 /* 首屏防闪烁：角色判定完成前隐藏内容，判定后淡入；超时兜底防白屏 */
 body { transition: opacity .22s ease; }
 body.booting { opacity: 0; }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
-/* ==== 简约精致增强层（UI Polish Layer） ==== */
-/* ===================================================================
-   简约精致增强层（UI Polish Layer）v2
-   追加在原有样式之后，通过层叠覆盖提升质感，不改动任何既有规则。
-   目标：更清晰的排版层次、留白、配色、柔和阴影与微交互，保持简约不花哨。
-   =================================================================== */
-
-/* 1) 设计令牌：精致灰阶 / 阴影 / 圆角 / 过渡曲线 */
-:root {
-  --p-ink: #0f172a;
-  --p-ink-2: #475569;
-  --p-ink-3: #94a3b8;
-  --p-line: #e8edf3;
-  --p-line-strong: #d7dee8;
-  --p-surface-2: #f8fafc;
-  --p-brand-tint: #eff4ff;
-  --p-brand-soft: #dbe7ff;
-  --p-shadow-1: 0 1px 2px rgba(15, 23, 42, .04), 0 1px 3px rgba(15, 23, 42, .03);
-  --p-shadow-2: 0 1px 2px rgba(15, 23, 42, .04), 0 8px 28px rgba(15, 23, 42, .07);
-  --p-shadow-3: 0 2px 4px rgba(15, 23, 42, .05), 0 16px 44px rgba(15, 23, 42, .11);
-  --p-ease: cubic-bezier(.2, .7, .3, 1);
+@media (max-width: 560px) {
+  .card { grid-template-columns: 104px 1fr; }
+  .card-img { min-height: 142px; }
+  .kingkong { gap: 12px 4px; }
 }
 
-/* 2) 字体渲染与排版层次 */
-body {
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  color: var(--p-ink);
-  letter-spacing: .005em;
-}
-h1, h2, h3, h4 { letter-spacing: -.015em; color: var(--p-ink); font-weight: 600; }
-
-/* 3) 顶部栏：保持纯色，增强排版呼吸感与细腻分隔 */
-header {
-  box-shadow: 0 1px 0 rgba(255, 255, 255, .10) inset, 0 4px 20px rgba(15, 23, 42, .10);
-}
-/* 关键：header 内标题/副标题必须保持白色（上面 h1 全局 color 会覆盖继承值） */
-header h1, header h2, header h3, header p, header a, header button { color: #fff; }
-header h1 { letter-spacing: .03em; font-weight: 650; }
-header p { letter-spacing: .02em; opacity: .82; }
-
-/* 4) 卡片 / 面板：更大圆角 + 柔和分层阴影 */
-.panel, .card, .modal-content {
-  border-color: var(--p-line);
-  border-radius: 16px;
-  box-shadow: var(--p-shadow-2);
-  transition: box-shadow .22s var(--p-ease), transform .22s var(--p-ease), border-color .22s var(--p-ease);
-}
-.panel h2 { font-size: 18px; font-weight: 600; }
-
-/* 5) 房源卡：hover 轻微抬升（微交互）*/
-.card:hover { transform: translateY(-3px); box-shadow: var(--p-shadow-3); border-color: var(--p-line-strong); }
-
-/* 6) 表单控件：更精致的边框与聚焦反馈 */
-input, select, textarea {
-  border-color: var(--p-line-strong);
-  border-radius: 9px;
-  transition: border-color .18s var(--p-ease), box-shadow .18s var(--p-ease);
-}
-input:focus, select:focus, textarea:focus {
-  outline: none;
-  border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, .12);
-}
-label { color: var(--p-ink-2); font-weight: 600; letter-spacing: .01em; }
-
-/* 7) 按钮：更饱满的质感 + 聚焦环 */
-button, .auth-btn, .chip, .tab {
-  transition: background .18s var(--p-ease), color .18s var(--p-ease),
-              border-color .18s var(--p-ease), box-shadow .18s var(--p-ease), transform .18s var(--p-ease);
-}
-button:focus-visible, .auth-btn:focus-visible, .chip:focus-visible, .tab:focus-visible,
-a:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-}
-button.submit, .btn.primary {
-  border-radius: 10px; font-weight: 600;
-  box-shadow: 0 2px 4px rgba(37, 99, 235, .18), 0 6px 14px rgba(37, 99, 235, .12);
-}
-button.submit:hover, .btn.primary:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 4px 8px rgba(37, 99, 235, .22), 0 10px 22px rgba(37, 99, 235, .16);
-}
-
-/* 8) 标签 / chip：更细腻的配色 */
-.tag { background: var(--p-surface-2); color: var(--p-ink-2); border: 1px solid var(--p-line); }
-.reason { background: var(--p-brand-tint); color: var(--primary-dark); }
-
-/* 9) 价格 / 强调色：更沉稳 */
-.price { letter-spacing: -.015em; font-weight: 600; }
-
-/* 10) 登录/收银台卡片：更柔和的品牌色阴影 */
-body > .card, .card { box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 12px 34px rgba(37, 99, 235, .10); }
-
-/* 11) 滚动条：精致 */
-::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; border: 3px solid transparent; background-clip: content-box; }
-::-webkit-scrollbar-thumb:hover { background: #94a3b8; background-clip: content-box; }
-
-/* 12) 文本选择 */
-::selection { background: var(--p-brand-soft); color: var(--p-ink); }
-
-/* 13) 尊重减少动效偏好 */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: .001ms !important; animation-duration: .001ms !important; }
-  .card:hover, button.submit:hover, .btn.primary:hover { transform: none !important; }
+  .card:hover, button.submit:hover, .book-btn:hover { transform: none !important; }
 }
 </style>
 </head>
@@ -342,8 +376,52 @@ body > .card, .card { box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 12px 34px r
     <button type="button" class="auth-btn ghost" id="logout-btn" hidden>退出</button>
     <button type="button" id="pwa-install" hidden onclick="promptInstall()">安装到桌面</button>
   </div>
+  <div class="mt-loc">
+    <svg viewBox="0 0 24 24" fill="#2b2315"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6a2.5 2.5 0 0 1 0 5.5z"/></svg>
+    <span>精选好房 · 为你而选</span>
+    <svg viewBox="0 0 24 24" fill="none" stroke="#2b2315" stroke-width="2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>
+  </div>
+  <a class="mt-search" href="#questionnaire" aria-label="前往筛选房源">
+    <svg viewBox="0 0 24 24" fill="none" stroke="#b5a878" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+    <span>搜索目的地、房源类型</span>
+  </a>
   <h1>民宿房源智能推荐</h1>
   <p>告诉我们你的偏好，为你挑选合适的房源</p>
+  <!-- 金刚区：分类快捷入口（点击联动偏好标签，复用现有 chip 逻辑） -->
+  <div class="kingkong" id="kingkong" role="group" aria-label="房源分类快捷入口">
+    <button type="button" class="kk-item" data-tag="海景">
+      <span class="kk-icon"><svg viewBox="0 0 32 32" fill="none" stroke="#2b2315" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20c3-3 5-3 8 0s5 3 8 0 5-3 8 0"/><path d="M4 25c3-3 5-3 8 0s5 3 8 0 5-3 8 0"/><circle cx="23" cy="10" r="4"/></svg></span>
+      <span>海景</span>
+    </button>
+    <button type="button" class="kk-item" data-tag="湖景">
+      <span class="kk-icon"><svg viewBox="0 0 32 32" fill="none" stroke="#2b2315" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22c4-4 8-4 12 0s8 4 12 0"/><path d="M6 16l5-5 4 4 6-7 5 6"/><path d="M4 27h24"/></svg></span>
+      <span>湖景</span>
+    </button>
+    <button type="button" class="kk-item" data-tag="山景">
+      <span class="kk-icon"><svg viewBox="0 0 32 32" fill="none" stroke="#2b2315" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 25l8-13 5 7 4-5 7 11z"/><path d="M9 16l3-4 3 4"/></svg></span>
+      <span>山景</span>
+    </button>
+    <button type="button" class="kk-item" data-tag="设计感">
+      <span class="kk-icon"><svg viewBox="0 0 32 32" fill="none" stroke="#2b2315" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4l3 7 7 3-7 3-3 7-3-7-7-3 7-3z"/><path d="M24 24l1.5 3 3 1.5-3 1.5-1.5 3-1.5-3-3-1.5 3-1.5z"/></svg></span>
+      <span>设计感</span>
+    </button>
+    <button type="button" class="kk-item" data-tag="亲子">
+      <span class="kk-icon"><svg viewBox="0 0 32 32" fill="none" stroke="#2b2315" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="11" r="4"/><circle cx="23" cy="14" r="3"/><path d="M5 26c0-4 3-7 7-7s7 3 7 7"/><path d="M20 22c4 0 7 2 7 5"/></svg></span>
+      <span>亲子</span>
+    </button>
+    <button type="button" class="kk-item" data-tag="星空">
+      <span class="kk-icon"><svg viewBox="0 0 32 32" fill="none" stroke="#2b2315" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20a11 11 0 0 1 22-3 9 9 0 0 0-8-9 11 11 0 0 0-14 12z"/><path d="M22 6l1 2.5 2.5 1-2.5 1L22 13l-1-2.5-2.5-1 2.5-1z"/></svg></span>
+      <span>星空</span>
+    </button>
+    <button type="button" class="kk-item" data-tag="温泉">
+      <span class="kk-icon"><svg viewBox="0 0 32 32" fill="none" stroke="#2b2315" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 22c-2-3 2-5 0-8s2-5 0-8"/><path d="M16 22c-2-3 2-5 0-8s2-5 0-8"/><path d="M24 22c-2-3 2-5 0-8s2-5 0-8"/><path d="M4 26h24"/></svg></span>
+      <span>温泉</span>
+    </button>
+    <button type="button" class="kk-item" data-tag="古城">
+      <span class="kk-icon"><svg viewBox="0 0 32 32" fill="none" stroke="#2b2315" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 27V13l4-3 4 3v14"/><path d="M17 27V9l5-4 5 4v18"/><path d="M3 27h26"/><path d="M9 17h0M22 14h0"/></svg></span>
+      <span>古城</span>
+    </button>
+  </div>
 </header>
 <main>
   <section class="panel" id="questionnaire">
@@ -1804,5 +1882,39 @@ async function bootstrap() {
 }
 bootstrap();
 </script>
+
+<script>
+/* 金刚区：点击分类联动偏好标签（复用现有 chip 的 click，不碰内部状态） */
+(function () {
+  function bindKingkong() {
+    var box = document.getElementById('kingkong');
+    if (!box) return;
+    box.querySelectorAll('.kk-item').forEach(function (item) {
+      item.addEventListener('click', function () {
+        var tag = item.getAttribute('data-tag');
+        var tries = 0;
+        function findAndClick() {
+          var chips = document.querySelectorAll('#tag-chips .chip');
+          for (var i = 0; i < chips.length; i++) {
+            if (chips[i].textContent.trim() === tag) {
+              chips[i].click();
+              item.classList.toggle('active', chips[i].classList.contains('active'));
+              return;
+            }
+          }
+          if (tries++ < 30) setTimeout(findAndClick, 100); // 等异步 loadOptions 完成
+        }
+        findAndClick();
+      });
+    });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bindKingkong);
+  } else {
+    bindKingkong();
+  }
+})();
+</script>
+
 </body>
 </html>

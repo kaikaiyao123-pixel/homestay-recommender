@@ -62,8 +62,7 @@ from app.database import (
     delete_listing_image,
     ensure_admin_user,
     ensure_inventory,
-    expire_no_shows,
-    expire_unpaid_bookings,
+    expire_stale_bookings,
     get_available_rooms,
     get_booking_detail,
     get_calendar,
@@ -1188,8 +1187,7 @@ def get_orders(
         raise HTTPException(status_code=422, detail="offset 不能为负")
     if status and status not in ORDER_STATUSES:
         raise HTTPException(status_code=422, detail="无效的订单状态筛选")
-    expire_unpaid_bookings()
-    expire_no_shows()
+    expire_stale_bookings()
     identity = current_identity(request, client_id)
     rows = list_orders(identity.client_id, limit=limit, offset=offset, status=status)
     # 一次批量取封面与房源，避免逐行 cover_for_listings([id]) /
@@ -1210,8 +1208,7 @@ def get_orders(
 @transaction_router.get("/api/orders/stats", response_model=OrderStatsResponse)
 def get_order_stats(request: Request, client_id: str = ""):
     """当前身份的订单统计：有效订单数与累计消费（取消与待支付订单不计入）。"""
-    expire_unpaid_bookings()
-    expire_no_shows()
+    expire_stale_bookings()
     identity = current_identity(request, client_id)
     total_orders, total_spent = db_order_stats(identity.client_id)
     return OrderStatsResponse(total_orders=total_orders, total_spent=total_spent)
@@ -1220,8 +1217,7 @@ def get_order_stats(request: Request, client_id: str = ""):
 @transaction_router.get("/api/orders/{order_id}", response_model=OrderDetailResponse)
 def get_order(order_id: int, request: Request, client_id: str = ""):
     """订单详情 + 状态时间线 + 支付事件；非本人返回 404。"""
-    expire_unpaid_bookings()
-    expire_no_shows()
+    expire_stale_bookings()
     identity = current_identity(request, client_id)
     ok, data = get_booking_detail(order_id, identity.client_id)
     if not ok:

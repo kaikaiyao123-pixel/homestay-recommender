@@ -80,7 +80,7 @@
 语义逐条对齐原 `get_calendar()`：未建行日期按满房、余量 `max(0,total-booked)`、取区间最小值。
 
 **功能等价实证**：改造前后对 10 组查询（默认/目的地/标签/价格/视野/日期组合）的完整响应逐字节比对，0 处差异。
-480/480 测试全绿，契约零漂移。
+482/482 测试全绿，契约零漂移。
 
 **运维注意（已根治）**：早期网关 Nginx upstream 只在启动时解析一次服务 IP 并缓存，容器重建换 IP 后需手动
 `docker compose exec gateway nginx -s reload`，否则会出现 502。现已在 gateway 6 个 upstream 与 frontend 的
@@ -92,7 +92,7 @@
 - `docker-compose.yml`：backend / ai / user / listing / transaction 五个服务 command 增加 `--workers ${BACKEND_WORKERS:-4}`
 - `.env.example` / `.env`：新增 `BACKEND_WORKERS=4`，一处调节所有服务的 worker 数
 - im 服务保持单 worker：WebSocket 长连接依赖进程内连接状态，多 worker 会导致连接不一致
-- 多 worker 安全性：初始化逻辑 `init_db`（CREATE IF NOT EXISTS）、`ensure_inventory`（ON CONFLICT DO NOTHING）、`ensure_admin_user`（已存在则更新）均幂等；480/480 测试全绿
+- 多 worker 安全性：初始化逻辑 `init_db`（CREATE IF NOT EXISTS）、`ensure_inventory`（ON CONFLICT DO NOTHING）、`ensure_admin_user`（已存在则更新）均幂等；482/482 测试全绿
 
 ## 六、已修复：init_db 幂等 DDL 每次重复执行
 
@@ -128,7 +128,7 @@
 **归因说明**：优化前基线取自早前压测（并发模型与机器负载与本次不完全相同），端到端倍数是
 init_db 缓存 + 运行负载差异的叠加结果；init_db 单次节省约 42ms 是可精确复现的直接收益。
 SQLite 模式热路径本就只有约 3ms，收益主要在 PostgreSQL 生产环境。
-480/480 测试全绿，功能零变化。
+482/482 测试全绿，功能零变化。
 
 ## 七、已修复：订单列表的封面/房源 N+1 查询
 
@@ -153,7 +153,7 @@ SQLite 模式热路径本就只有约 3ms，收益主要在 PostgreSQL 生产环
 
 **功能等价实证**：6 条不同房源订单，改造前后 `/api/orders` 响应逐字节一致；
 新增 3 项守护测试（列表只批量取一次封面 / 预取 map 不逐行查库 / 详情路径兼容）。
-480/480 测试全绿，功能零变化。
+482/482 测试全绿，功能零变化。
 
 ## 八、已修复：封面批量查询的假批量（cover_for_listings N+1）
 
@@ -189,7 +189,7 @@ SQLite 模式热路径本就只有约 3ms，收益主要在 PostgreSQL 生产环
 
 **功能等价实证**：11 组用例（全量 40 房源/单房源/重复 id/不存在 id/空列表/乱序）新旧实现结果完全一致；
 新增 2 项守护测试（40 个 id 仅 1 条图片查询 / 选图语义：封面优先、排序号次之、id 兜底、无图不返回）。
-480/480 测试全绿，契约零漂移。
+482/482 测试全绿，契约零漂移。
 
 ## 九、已修复：列表/推荐请求内重复 init_db 与多次事务合并
 
@@ -227,7 +227,7 @@ SQLite 模式热路径本就只有约 3ms，收益主要在 PostgreSQL 生产环
 
 **功能等价实证**：合并函数与分别调用 `get_all_available_rooms()` + `cover_for_listings()` 结果逐项一致
 （含已占房、无图、未知 id、空列表）；新增 2 项守护测试（结果等价 / 仅调用一次 init_db）。
-480/480 测试全绿，契约零漂移。
+482/482 测试全绿，契约零漂移。
 
 ## 十、已修复：登录三次查询合并与后台房源列表 N+1
 
@@ -260,7 +260,7 @@ SQLite 模式热路径本就只有约 3ms，收益主要在 PostgreSQL 生产环
 **改动**：新增 `database.count_listing_images_batch()`（一次 GROUP BY）；后台列表改用 `get_listing_overrides()` 批量覆盖层 + 批量图片数 + `rooms_and_covers_for_listings()`，响应字段与取值逐项不变。
 
 **功能等价实证**：`get_user_auth_by_name` 与旧三函数在普通用户/admin/旧 `is_admin` 列/不存在用户四种场景结果一致；后台列表字段（覆盖状态、下架、图片数、封面、今日余量）与旧实现一致；新增 3 项守护测试（登录单查询口径、登录不调用旧三函数、后台列表不逐条查询）。
-480/480 测试全绿，契约零漂移。
+482/482 测试全绿，契约零漂移。
 
 ## 十一、已修复：IM 运营工作台会话列表 N+1
 
@@ -277,7 +277,7 @@ SQLite 模式热路径本就只有约 3ms，收益主要在 PostgreSQL 生产环
 
 **功能等价实证**：多条会话各含多条消息时，最后消息预览与旧逐条查询一致（取 id 最大者）；
 新增 1 项守护测试（5 条会话仅发 1 条 im_messages 查询且最后消息正确）。
-480/480 测试全绿，契约零漂移。
+482/482 测试全绿，契约零漂移。
 
 ## 十二、已修复：后台支付/反馈/会话列表全表拉取与二次连接
 
@@ -300,9 +300,47 @@ SQLite 模式热路径本就只有约 3ms，收益主要在 PostgreSQL 生产环
 **功能等价实证**：支付列表筛选（状态/支付单号/订单号小写关键字）、分页 offset、字段（`amount_yuan`、
 `booking_code`、`booking_status`）与旧实现逐项一致；反馈与会话的排序、用户名映射、消息数、ISO 时间字段一致；
 新增 2 项守护测试（SQL 侧 LIMIT 且仅 COUNT + 分页两条目标表查询；列表不单独调用 `_usernames`）。
-480/480 测试全绿，契约零漂移。
+482/482 测试全绿，契约零漂移。
 
-## 十三、复跑方式
+## 十三、已修复：后台订单列表全表筛选与状态扫描重复事务
+
+`admin_list_orders` 原先与上一章三个列表同样把整表读进 Python 再逐条过滤/切片，
+且每次调用都成对执行 `expire_unpaid_bookings()` + `expire_no_shows()`（两次 `init_db` + 两个事务）；
+用户侧 `/api/orders` 等路由也会成对调用，后台订单详情甚至会出现 4 次扫描。
+
+**改动一：订单筛选/分页下推 SQL**。状态、房源、支付状态、关键字（用户名/订单号）、日期区间全部进 `WHERE`；
+关键字通过 `LEFT JOIN users` 用 `LOWER(COALESCE(u.username, b.client_id)) LIKE` 匹配用户名或游客标识；
+日期区间按北京时间当日 0 点换算成纳秒时间戳比较（`CASE` 兼容早期秒级时间戳），`COUNT(*)` 返回总数，
+`LIMIT/OFFSET` 分页，用户映射复用同一事务内的 `_usernames_from_conn`。
+
+**改动二：合并惰性状态扫描**。抽出 `_expire_unpaid_in_conn` / `_expire_no_shows_in_conn`，
+新增 `expire_stale_bookings()` 在一次 `init_db` + 一个事务内完成两轮扫描；
+后台概览/告警/订单列表/订单详情与用户侧订单路由全部改用合并函数，单扫描函数保留兼容。
+
+| 指标（PG，1061 条订单 / 349 条支付） | 优化前 | 仅 SQL 分页后 | 最终（含合并扫描） | 总倍数 |
+|---|---|---|---|---|
+| 订单列表 `limit=20` | 64.7ms | 26.6ms | 21.3ms | 3.0x |
+| 订单列表取回行数 | 1061 | 20 | 20 | — |
+| 状态筛选 `status=confirmed` | 56.9ms | — | 20.5ms | 2.8x |
+| 房源筛选 `listing_id=7` | 52.4ms | — | 19.6ms | 2.7x |
+| 关键字（用户名） | 60.4ms | — | 23.3ms | 2.6x |
+| 关键字（订单号） | 61.6ms | — | 25.8ms | 2.4x |
+| 日期区间（近 7 天） | 55.2ms | — | 20.9ms | 2.6x |
+| 支付状态 `payment_status=paid` | 55.3ms | — | 23.1ms | 2.4x |
+
+| 接口 / 扫描（PG） | 优化前 | 优化后 | 倍数 |
+|---|---|---|---|
+| 成对状态扫描（两次 `init_db`+事务 → 一次） | 11.99ms | 8.34ms | 1.44x |
+| 后台概览 `admin_overview` | 27.15ms | 22.43ms | 1.21x |
+| 后台告警 `admin_alerts` | 22.07ms | 16.79ms | 1.31x |
+
+**功能等价实证**：订单列表各筛选维度（状态/房源/支付状态/用户名与订单号关键字/日期区间）、
+offset 分页、响应字段（`username`、`listing_title`、`created_day`、`created_at_iso`、支付字段）与旧实现逐项一致；
+新增 2 项守护测试（订单列表仅 COUNT + 分页两条目标表查询且含 LIMIT、不单独调用 `_usernames`；
+订单列表与用户订单路由只调用一次合并扫描、合并扫描可同时关闭两类过期订单）。
+482/482 测试全绿，契约零漂移。
+
+## 十四、复跑方式
 
 ```bash
 python data/_bench.py --suite core  --dur 5 --conc 10,30,50

@@ -1030,29 +1030,86 @@ def _status_error(status: str, action: str) -> str:
     return messages.get(status, f"当前状态（{status}）不可{action}")
 
 
+def _expire_no_shows_in_conn(conn, today: date) -> int:
+    """在调用方事务内关闭逾期未入住订单并释放库存。"""
+    expired = 0
+    rows = conn.execute(text("""
+        SELECT * FROM bookings WHERE status = 'confirmed' AND check_out <= :today
+    """), {"today": _iso(today)}).fetchall()
+    for row in rows:
+        bid = int(row._mapping["id"])
+        _release_nights(conn, bid)
+        now = time.time_ns()
+        conn.execute(text("UPDATE bookings SET status = 'no_show', updated_at = :ts WHERE id = :id"),
+                     {"ts": now, "id": bid})
+        conn.execute(text("""
+            INSERT INTO booking_events (booking_id, from_status, to_status, actor, note, created_at)
+            VALUES (:bid, 'confirmed', 'no_show', 'system', '逾期未入住，自动关闭', :ts)
+        """), {"bid": bid, "ts": now})
+        expired += 1
+    return expired
+
+
 def expire_no_shows() -> int:
     """逾期未入住自动关闭：confirmed 且今天 >= 离店日仍未入住 -> no_show 并释放库存。"""
     init_db()
     today = today_local()
     engine = _get_engine()
-    expired = 0
     with engine.begin() as conn:
         if not _is_postgres():
             conn.exec_driver_sql("BEGIN IMMEDIATE")
-        rows = conn.execute(text("""
-            SELECT * FROM bookings WHERE status = 'confirmed' AND check_out <= :today
-        """), {"today": _iso(today)}).fetchall()
-        for row in rows:
-            bid = int(row._mapping["id"])
-            _release_nights(conn, bid)
-            now = time.time_ns()
-            conn.execute(text("UPDATE bookings SET status = 'no_show', updated_at = :ts WHERE id = :id"),
-                         {"ts": now, "id": bid})
-            conn.execute(text("""
-                INSERT INTO booking_events (booking_id, from_status, to_status, actor, note, created_at)
-                VALUES (:bid, 'confirmed', 'no_show', 'system', '逾期未入住，自动关闭', :ts)
-            """), {"bid": bid, "ts": now})
-            expired += 1
+        return _expire_no_shows_in_conn(conn, today)
+
+
+def expire_stale_bookings() -> tuple[int, int]:
+    """一次 init_db + 一个事务内完成超时未支付与逾期未入住两轮惰性扫描。"""
+    init_db()
+    now = time.time_ns()
+    today = today_local()
+    engine = _get_engine()
+    with engine.begin() as conn:
+        if not _is_postgres():
+            conn.exec_driver_sql("BEGIN IMMEDIATE")
+        unpaid = _expire_unpaid_in_conn(conn, now)
+        no_show = _expire_no_shows_in_conn(conn, today)
+    return unpaid, no_show
+
+
+def _expire_unpaid_in_conn(conn, now: int) -> int:
+    """在调用方事务内关闭超时未支付订单并释放库存。"""
+    expired = 0
+    rows = conn.execute(text("""
+        SELECT id, payment_no FROM bookings
+        WHERE status = 'pending_payment'
+          AND hold_expires_at IS NOT NULL
+          AND hold_expires_at <= :now
+    """), {"now": now}).fetchall()
+    for row in rows:
+        bid = int(row[0])
+        payment_no = row[1]
+        if payment_no:
+            cur = conn.execute(text("""
+                UPDATE payments SET status = 'closed', closed_at = :ts, updated_at = :ts
+                WHERE payment_no = :no AND status IN ('pending', 'failed')
+            """), {"ts": now, "no": payment_no})
+            if cur.rowcount != 1:
+                # 支付单已支付/已关闭：交给支付或取消流程处理，不在此处动订单
+                continue
+            pay = conn.execute(text("SELECT id FROM payments WHERE payment_no = :no"),
+                               {"no": payment_no}).fetchone()
+            if pay is not None:
+                _insert_payment_event(conn, int(pay[0]), "timeout", "超时未支付，自动关闭", now)
+        cur = conn.execute(text("""
+            UPDATE bookings SET status = 'cancelled', cancelled_at = :ts,
+                cancel_reason = '超时未支付，自动关闭', updated_at = :ts
+            WHERE id = :id AND status = 'pending_payment'
+        """), {"ts": now, "id": bid})
+        if cur.rowcount != 1:
+            continue
+        _release_nights(conn, bid)
+        _insert_booking_event(conn, bid, "pending_payment", "cancelled", "system",
+                              "超时未支付，自动关闭", now)
+        expired += 1
     return expired
 
 
@@ -1065,43 +1122,10 @@ def expire_unpaid_bookings() -> int:
     init_db()
     now = time.time_ns()
     engine = _get_engine()
-    expired = 0
     with engine.begin() as conn:
         if not _is_postgres():
             conn.exec_driver_sql("BEGIN IMMEDIATE")
-        rows = conn.execute(text("""
-            SELECT id, payment_no FROM bookings
-            WHERE status = 'pending_payment'
-              AND hold_expires_at IS NOT NULL
-              AND hold_expires_at <= :now
-        """), {"now": now}).fetchall()
-        for row in rows:
-            bid = int(row[0])
-            payment_no = row[1]
-            if payment_no:
-                cur = conn.execute(text("""
-                    UPDATE payments SET status = 'closed', closed_at = :ts, updated_at = :ts
-                    WHERE payment_no = :no AND status IN ('pending', 'failed')
-                """), {"ts": now, "no": payment_no})
-                if cur.rowcount != 1:
-                    # 支付单已支付/已关闭：交给支付或取消流程处理，不在此处动订单
-                    continue
-                pay = conn.execute(text("SELECT id FROM payments WHERE payment_no = :no"),
-                                   {"no": payment_no}).fetchone()
-                if pay is not None:
-                    _insert_payment_event(conn, int(pay[0]), "timeout", "超时未支付，自动关闭", now)
-            cur = conn.execute(text("""
-                UPDATE bookings SET status = 'cancelled', cancelled_at = :ts,
-                    cancel_reason = '超时未支付，自动关闭', updated_at = :ts
-                WHERE id = :id AND status = 'pending_payment'
-            """), {"ts": now, "id": bid})
-            if cur.rowcount != 1:
-                continue
-            _release_nights(conn, bid)
-            _insert_booking_event(conn, bid, "pending_payment", "cancelled", "system",
-                                  "超时未支付，自动关闭", now)
-            expired += 1
-    return expired
+        return _expire_unpaid_in_conn(conn, now)
 
 
 def cancel_booking(booking_id: int, client_id: str, reason: str = "",
@@ -2253,6 +2277,15 @@ def _ns_to_day(ns) -> str:
         return today_local().isoformat()
 
 
+def _day_start_ns(day: str) -> int | None:
+    """ISO 日期 -> 北京时间当日 0 点的纳秒时间戳；无法解析返回 None。"""
+    try:
+        d = date.fromisoformat(str(day))
+    except (TypeError, ValueError):
+        return None
+    return int(datetime(d.year, d.month, d.day, tzinfo=LOCAL_TZ).timestamp()) * 1_000_000_000
+
+
 def _ns_to_iso(ns) -> str:
     try:
         v = int(ns or 0)
@@ -2276,8 +2309,7 @@ def _usernames() -> dict[str, str]:
 
 def admin_overview() -> dict:
     """核心运营指标；先触发惰性状态扫描保证口径与用户侧一致。"""
-    expire_unpaid_bookings()
-    expire_no_shows()
+    expire_stale_bookings()
     with _conn() as conn:
         def scalar(sql, params=None):
             return int(_exec(conn, sql, params or {}).fetchone()[0])
@@ -2352,8 +2384,7 @@ def admin_trends(days: int = 14) -> list[dict]:
 
 def admin_alerts() -> dict:
     """运营待办：即将超时、今日入住、待退房、售罄日期、异常支付。"""
-    expire_unpaid_bookings()
-    expire_no_shows()
+    expire_stale_bookings()
     now = time.time_ns()
     soon = now + 60 * 60 * 1_000_000_000
     today = today_local().isoformat()
@@ -2399,43 +2430,62 @@ def admin_list_orders(limit: int = 20, offset: int = 0, status: str = "",
                       date_from: str = "", date_to: str = "",
                       payment_status: str = "") -> tuple[int, list[dict]]:
     """跨用户订单列表：筛选在服务端完成，附带用户名与房源标题。"""
-    expire_unpaid_bookings()
-    expire_no_shows()
-    names = _usernames()
+    expire_stale_bookings()
     titles = {item.id: item.title for item in _ops_listings(True)}
-    with _conn() as conn:
-        rows = _exec(conn, _PAYMENT_SELECT + " ORDER BY b.created_at DESC, b.id DESC").fetchall()
+    where, params = [], {}
+    if status:
+        where.append("b.status = :st")
+        params["st"] = status
+    if listing_id is not None:
+        where.append("b.listing_id = :lid")
+        params["lid"] = listing_id
+    if payment_status:
+        where.append("COALESCE(p.status, '') = :pst")
+        params["pst"] = payment_status
+    created_ns = ("(CASE WHEN b.created_at > 1000000000000 "
+                  "THEN b.created_at ELSE b.created_at * 1000000000 END)")
+    if date_from:
+        start = _day_start_ns(date_from)
+        if start is not None:
+            where.append(created_ns + " >= :df")
+            params["df"] = start
+    if date_to:
+        end = _day_start_ns(date_to)
+        if end is not None:
+            where.append(created_ns + " < :dt")
+            params["dt"] = end + 86400 * 1_000_000_000
     kw = keyword.strip().lower()
+    if kw:
+        where.append("(LOWER(COALESCE(u.username, b.client_id)) LIKE :kw "
+                     "OR LOWER(COALESCE(b.code, '')) LIKE :kw)")
+        params["kw"] = "%" + kw + "%"
+    clause = (" WHERE " + " AND ".join(where)) if where else ""
+    lim = max(1, min(limit, 100))
+    off = max(0, offset)
+    from_sql = ("FROM bookings b LEFT JOIN payments p ON p.booking_id = b.id "
+                "LEFT JOIN users u ON 'u_' || CAST(u.id AS TEXT) = b.client_id")
+    with _conn() as conn:
+        total = int(_exec(conn, "SELECT COUNT(*) " + from_sql + clause, params).fetchone()[0])
+        rows = _exec(conn, _PAYMENT_SELECT + " LEFT JOIN users u "
+                     "ON 'u_' || CAST(u.id AS TEXT) = b.client_id" + clause +
+                     " ORDER BY b.created_at DESC, b.id DESC LIMIT :lim OFFSET :off",
+                     {**params, "lim": lim, "off": off}).fetchall()
+        names = _usernames_from_conn(conn)
     out = []
     for r in rows:
         m = dict(r._mapping)
-        day = _ns_to_day(m["created_at"])
-        if status and str(m["status"]) != status:
-            continue
-        if listing_id is not None and int(m["listing_id"]) != listing_id:
-            continue
-        if payment_status and str(m.get("payment_status") or "") != payment_status:
-            continue
-        if date_from and day < date_from:
-            continue
-        if date_to and day > date_to:
-            continue
         cid = str(m["client_id"])
-        uname = names.get(cid, cid)
-        if kw and kw not in uname.lower() and kw not in str(m.get("code") or "").lower():
-            continue
-        m["username"] = uname
+        m["username"] = names.get(cid, cid)
         m["listing_title"] = titles.get(int(m["listing_id"]), "房源已下架")
-        m["created_day"] = day
+        m["created_day"] = _ns_to_day(m["created_at"])
         m["created_at_iso"] = _ns_to_iso(m["created_at"])
         out.append(m)
-    return len(out), out[offset:offset + max(1, min(limit, 100))]
+    return total, out
 
 
 def admin_order_detail(order_id: int) -> dict | None:
     """订单详情：状态时间线 + 支付事件 + 占用夜晚，无归属限制。"""
-    expire_unpaid_bookings()
-    expire_no_shows()
+    expire_stale_bookings()
     with _conn() as conn:
         row = _exec(conn, _PAYMENT_SELECT + " WHERE b.id = :id", {"id": order_id}).fetchone()
         if row is None:

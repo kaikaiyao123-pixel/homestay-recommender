@@ -207,8 +207,9 @@ services:
     container_name: homestay-frontend
     restart: unless-stopped
     environment:
-      # 浏览器访问后端使用的地址（相对宿主机/公网），必须是浏览器可达的绝对地址
-      API_BASE_URL: ${API_BASE_URL:-http://localhost:${BACKEND_PORT:-8000}}
+      # 留空=同源：/api/ 走 frontend 的 nginx 同源反代到 gateway，避免跨域 CORS 失败。
+      # 仅前后端分离部署需浏览器直连后端端口时，才设为浏览器可达的绝对地址并同步扩展 CORS_ORIGINS。
+      API_BASE_URL: ${API_BASE_URL:-}
       # 腾讯位置服务 Web 端 Key（地图找房使用）；留空则地图入口自动降级为列表视图
       TMAP_KEY: ${TMAP_KEY:-}
       # 即时通讯 WebSocket 地址：默认同源 /api/im/ws（Nginx Upgrade 反代到 backend）

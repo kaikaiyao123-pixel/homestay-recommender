@@ -101,3 +101,24 @@ def test_role_mapping_reverse():
     broken_admin = admin.replace("isOpsRole(meRole)", "true", 1)
     assert broken_admin != admin, "注入应改变内容"
     assert "isOpsRole(meRole)" not in broken_admin, "门槛被破坏后断言应失效"
+
+
+def test_entrypoint_preserves_role_mapping():
+    """容器 entrypoint 注入变量时不得整文件重写 config.js，否则抹掉登录跳转函数。"""
+    entry = (FRONTEND / "docker-entrypoint.sh").read_text(encoding="utf-8")
+    assert "cat >" not in entry, "entrypoint 不得整文件重写 config.js（会抹掉 homeForRole/isOpsRole）"
+    assert "while IFS= read -r line" in entry, "entrypoint 应逐行处理以保留角色映射函数"
+    assert 'case "$line" in' in entry, "entrypoint 应仅替换变量行，保留其余内容"
+    assert "mv " in entry, "entrypoint 应原子替换配置文件"
+    for var in ("__API_BASE__", "__TMAP_KEY__", "__WS_BASE__"):
+        assert var in entry, "entrypoint 未注入 %s" % var
+
+
+def test_entrypoint_reverse():
+    """反向注入：entrypoint 退回整文件重写时，守护断言必须变红。"""
+    entry = (FRONTEND / "docker-entrypoint.sh").read_text(encoding="utf-8")
+    broken = entry.replace("while IFS= read -r line", "cat > /usr/share/nginx/html/config.js <<EOF", 1)
+    assert broken != entry, "注入应改变 entrypoint"
+    assert "cat >" in broken and "while IFS= read -r line" not in broken
+    # 守护断言在注入后的脚本上应失效
+    assert not ("cat >" not in broken and "while IFS= read -r line" in broken)

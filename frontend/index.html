@@ -199,6 +199,9 @@ button.submit.ai:hover { background: #6d28d9; }
   --mt-ease: cubic-bezier(.2, .7, .3, 1);
 }
 * { -webkit-tap-highlight-color: transparent; }
+/* 关键：auth-btn 等设了 display:inline-block，会覆盖浏览器默认 [hidden]{display:none}，
+   导致登录后「登录/注册」键与普通用户「管理后台」入口 hidden 失效而仍可见。 */
+[hidden] { display: none !important; }
 body { background: #f6f5f2; color: var(--mt-ink); }
 
 /* ---- 顶栏：外卖亮黄 ---- */
@@ -374,7 +377,6 @@ body.booting { opacity: 0; }
     <a href="login.html?mode=register" class="auth-btn ghost" id="register-open">注册</a>
     <a href="admin.html" class="auth-btn ghost" id="admin-open" hidden>管理后台</a>
     <button type="button" class="auth-btn ghost" id="logout-btn" hidden>退出</button>
-    <button type="button" id="pwa-install" hidden onclick="promptInstall()">安装到桌面</button>
   </div>
   <div class="mt-loc">
     <svg viewBox="0 0 24 24" fill="#2b2315"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6a2.5 2.5 0 0 1 0 5.5z"/></svg>
@@ -540,24 +542,11 @@ body.booting { opacity: 0; }
   </div>
 </div>
 <script>
-// PWA：注册 Service Worker（仅 https/localhost 生效），提供离线页面与「安装到桌面」能力。
+// PWA：注册 Service Worker（仅 https/localhost 生效），提供离线页面能力。
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   window.addEventListener('load', function () {
     navigator.serviceWorker.register('/sw.js').catch(function () { /* 不影响正常功能 */ });
   });
-}
-let deferredInstallPrompt = null;
-window.addEventListener('beforeinstallprompt', function (e) {
-  e.preventDefault(); deferredInstallPrompt = e;
-  const btn = document.getElementById('pwa-install');
-  if (btn) btn.hidden = false;
-});
-function promptInstall() {
-  if (!deferredInstallPrompt) return;
-  deferredInstallPrompt.prompt();
-  deferredInstallPrompt = null;
-  const btn = document.getElementById('pwa-install');
-  if (btn) btn.hidden = true;
 }
 </script>
 <script src="/config.js"></script>

@@ -308,13 +308,20 @@ def health():
 
 
 @listing_router.get("/api/listings", response_model=list[Listing])
-def list_listings(destination: str = "", tag: str = ""):
+def list_listings(destination: str = "", tag: str = "", q: str = ""):
     """房源列表，可按目的地或标签筛选。"""
     results = load_listings()
     if destination:
         results = [item for item in results if item.location.split("·")[0] == destination]
     if tag:
         results = [item for item in results if tag in item.tags]
+    # 关键词搜索：空格分词后各词 AND 命中，匹配 title / location / description / tags，
+    # 大小写不敏感（说明写在注释里，避免改动暴露路由 docstring 引起 OpenAPI description 漂移）。
+    terms = [term.casefold() for term in q.split() if term.strip()]
+    if terms:
+        def _search_text(item):
+            return " ".join([item.title, item.location, item.description] + list(item.tags)).casefold()
+        results = [item for item in results if all(term in _search_text(item) for term in terms)]
     return _with_rooms(results)
 
 

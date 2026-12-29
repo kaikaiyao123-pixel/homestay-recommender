@@ -3672,6 +3672,16 @@
               "title": "Tag",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Q",
+              "type": "string"
+            }
           }
         ],
         "responses": {

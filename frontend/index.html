@@ -222,18 +222,30 @@ header p { font-size: 12px; opacity: .7; margin: 0; }
 .auth-btn.ghost:hover { background: rgba(255,255,255,.5); }
 .auth-status { color: var(--mt-ink); font-weight: 700; font-size: 13px; }
 
-/* ---- 定位 + 搜索条（外卖顶栏视觉，纯装饰/锚点跳转）---- */
+/* ---- 定位 + 搜索条（外卖顶栏视觉，真实关键词搜索）---- */
 .mt-loc { display: flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 800; margin: 8px 0 8px; }
 .mt-loc svg { width: 14px; height: 14px; flex: none; }
 .mt-search {
   display: flex; align-items: center; gap: 8px;
-  background: #fff; border-radius: 999px; padding: 9px 14px;
+  background: #fff; border-radius: 999px; padding: 7px 8px 7px 14px;
   color: #9a8f6b; font-size: 13px; text-decoration: none;
   box-shadow: 0 2px 8px rgba(90,70,20,.12);
 }
 .mt-search svg { width: 16px; height: 16px; flex: none; }
-.mt-search:hover { color: var(--mt-ink); }
-.mt-search:focus-visible { outline: 2px solid var(--mt-ink); outline-offset: 2px; }
+.mt-search input {
+  flex: 1; min-width: 0; border: 0; outline: 0; background: transparent;
+  color: var(--mt-ink); font-size: 13px; font-family: inherit;
+}
+.mt-search input::placeholder { color: #9a8f6b; }
+.mt-search-btn {
+  flex: none; border: 0; border-radius: 999px; cursor: pointer;
+  background: var(--mt-yellow); color: var(--mt-ink);
+  font-size: 12px; font-weight: 800; padding: 6px 16px;
+}
+.mt-search-btn:hover { background: var(--mt-yellow-deep); }
+.mt-search-btn:disabled { opacity: .6; cursor: default; }
+.mt-search:focus-within { outline: 2px solid var(--mt-ink); outline-offset: 2px; }
+.empty-results { color: var(--muted); font-size: 14px; text-align: center; padding: 28px 12px; grid-column: 1 / -1; }
 
 /* ---- 金刚区：彩色圆形图标（外卖式两行分类）---- */
 .kingkong {
@@ -383,10 +395,11 @@ body.booting { opacity: 0; }
     <span>精选好房 · 为你而选</span>
     <svg viewBox="0 0 24 24" fill="none" stroke="#2b2315" stroke-width="2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>
   </div>
-  <a class="mt-search" href="#questionnaire" aria-label="前往筛选房源">
+  <form class="mt-search" id="search-form" role="search">
     <svg viewBox="0 0 24 24" fill="none" stroke="#b5a878" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
-    <span>搜索目的地、房源类型</span>
-  </a>
+    <input type="search" id="search-q" placeholder="搜索目的地、房源类型" aria-label="搜索目的地、房源类型" autocomplete="off">
+    <button type="submit" class="mt-search-btn" id="search-btn">搜索</button>
+  </form>
   <h1>民宿房源智能推荐</h1>
   <p>告诉我们你的偏好，为你挑选合适的房源</p>
   <!-- 金刚区：分类快捷入口（点击联动偏好标签，复用现有 chip 逻辑） -->
@@ -1464,6 +1477,44 @@ document.getElementById('pref-form').addEventListener('submit', function (event)
 });
 document.getElementById('ai-submit-btn').addEventListener('click', function () {
   runRecommend(true);
+});
+
+// 顶栏关键词搜索：GET /api/listings?q=...，结果包装成推荐卡片流结构复用 renderResults()。
+async function runSearch(rawQuery) {
+  const q = (rawQuery || '').trim();
+  const btn = document.getElementById('search-btn');
+  btn.disabled = true;
+  btn.textContent = '搜索中';
+  try {
+    const resp = await fetch('/api/listings?q=' + encodeURIComponent(q));
+    if (!resp.ok) throw new Error('请求失败');
+    const listings = await resp.json();
+    const items = listings.map(function (listing) {
+      return { listing: listing, reasons: q ? ['关键词匹配：' + q] : ['全部房源'] };
+    });
+    userFeedback = await loadUserFeedback();
+    document.getElementById('result-count').textContent = q
+      ? '（搜索「' + q + '」· ' + items.length + ' 套）'
+      : '（' + items.length + ' 套）';
+    renderResults(items);
+    renderAgentTrace(null);
+    if (!items.length) {
+      document.getElementById('results').innerHTML =
+        '<p class="empty-results">没有找到与「' + escapeHtml(q) + '」匹配的房源，换个关键词试试。</p>';
+    }
+    document.getElementById('results-section').hidden = false;
+    document.getElementById('results-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (err) {
+    alert('搜索失败：' + err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '搜索';
+  }
+}
+
+document.getElementById('search-form').addEventListener('submit', function (event) {
+  event.preventDefault();
+  runSearch(document.getElementById('search-q').value);
 });
 
 document.getElementById('modal-close').addEventListener('click', function () {

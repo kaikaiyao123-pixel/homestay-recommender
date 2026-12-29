@@ -82,6 +82,20 @@ def decode_token(token: str) -> int:
     return uid
 
 
+def token_expires_at(token: str) -> int:
+    """校验签名与有效期，返回 exp 时间戳（秒）；无效 token 抛异常。"""
+    payload = jwt.decode(token, SECRET, algorithms=[ALGORITHM])
+    exp = payload.get("exp")
+    if not isinstance(exp, (int, float)):
+        raise jwt.InvalidTokenError("缺少有效期")
+    return int(exp)
+
+
+def refresh_threshold_seconds() -> int:
+    """前端滑动续期阈值：剩余有效期低于该值时主动换新 token。"""
+    return 24 * 3600
+
+
 def client_id_for_user(user_id: int) -> str:
     """把登录用户映射为 feedback 表使用的隔离键。"""
     return f"u_{user_id}"

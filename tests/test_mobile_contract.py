@@ -39,9 +39,9 @@ def test_contract_matches_live_app_openapi():
     assert saved == live, "契约 openapi.json 与服务端不一致，请重跑 scripts/export_mobile_contract.py"
 
 
-def test_contract_has_64_paths_and_mobile_endpoints():
+def test_contract_has_65_paths_and_mobile_endpoints():
     spec = json.loads(_read(CONTRACT / "openapi.json"))
-    assert len(spec["paths"]) == 64, f"契约路径数应为 64，实际 {len(spec['paths'])}"
+    assert len(spec["paths"]) == 65, f"契约路径数应为 65，实际 {len(spec['paths'])}"
     for p in ["/api/mobile/config", "/api/mobile/device", "/api/im/ticket",
               "/api/recommend", "/api/orders", "/api/login", "/api/register"]:
         assert p in spec["paths"], f"契约缺少关键路径 {p}"

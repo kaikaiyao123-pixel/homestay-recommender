@@ -30,6 +30,7 @@ from app.database import (
     user_exists,
 )
 from app.models import UserPreference
+from app.recommend_cache import CACHE
 from app.recommender import Recommendation, recommend
 from app.seed import load_listings
 from app.semantic import SemanticRanker
@@ -129,15 +130,21 @@ async def post_recommend(request: Request, payload: RecommendRequest):
     if proxied is not None:
         return proxied
     client_id = _resolve_client_id(request, payload.client_id)
-    listings = load_listings()
-    ranker = SemanticRanker().fit(listings) if payload.semantic else None
-    results = recommend(
-        pref=payload.preference,
-        listings=listings,
-        limit=payload.limit,
-        feedback=load_feedback(client_id),
-        ranker=ranker,
-    )
+    feedback = load_feedback(client_id)
+    key = CACHE.make_key(payload.preference, payload.limit, payload.semantic, client_id, feedback)
+    results = CACHE.get(key)
+    if results is None:
+        listings = load_listings()
+        ranker = SemanticRanker().fit(listings) if payload.semantic else None
+        results = recommend(
+            pref=payload.preference,
+            listings=listings,
+            limit=payload.limit,
+            feedback=feedback,
+            ranker=ranker,
+        )
+        CACHE.set(key, results)
+    # 余量与封面始终按当前库存实时注入，绝不随排序结果一起缓存
     return _recommendations_with_rooms(results)
 
 

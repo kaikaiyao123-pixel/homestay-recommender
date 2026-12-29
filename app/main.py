@@ -1028,6 +1028,29 @@ def me(request: Request):
             "is_admin": role == "admin", "role": role}
 
 
+@user_router.post("/api/token/refresh", response_model=TokenResponse)
+def refresh_token(request: Request):
+    """用仍有效的 JWT 滑动续期换取新 token，免重复登录（不触碰密码哈希校验）。
+
+    仅接受 Authorization: Bearer <有效未过期 JWT>；过期、伪造、游客凭证或用户已停用
+    一律 401，须重新登录。身份仍由服务端签名凭证决定，不接受请求体自报 client_id。
+    """
+    header = request.headers.get("Authorization", "").strip()
+    if not header.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="认证格式错误")
+    try:
+        uid = auth.decode_token(header[len("Bearer "):].strip())
+    except Exception:
+        raise HTTPException(status_code=401, detail="凭证无效或已过期")
+    role, is_active = get_user_role(uid)
+    if not is_active:
+        raise HTTPException(status_code=401, detail="用户不存在或已停用")
+    return TokenResponse(
+        access_token=auth.issue_token(uid), user_id=uid,
+        migrated=0, is_admin=(role == "admin"), role=role,
+    )
+
+
 class BookingRequest(BaseModel):
     listing_id: int = Field(gt=0, description="要预订的房源 id")
     check_in: date = Field(description="入住日期 YYYY-MM-DD")

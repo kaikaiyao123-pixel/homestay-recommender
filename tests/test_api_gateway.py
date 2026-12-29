@@ -50,6 +50,7 @@ def test_gateway_routes_each_domain():
         "/api/register": "user_svc",
         "/api/login": "user_svc",
         "/api/me": "user_svc",
+        "/api/token": "user_svc",
         "/api/mobile": "user_svc",
         "/api/feedback": "user_svc",
         "/api/admin/users": "user_svc",
@@ -65,7 +66,7 @@ def test_gateway_routes_each_domain():
 
 
 def test_gateway_fallback_to_backend():
-    """未匹配的 /api/ 兜底到聚合 app（保证 64 paths 全可达 + 回退路径）。"""
+    """未匹配的 /api/ 兜底到聚合 app（保证 65 paths 全可达 + 回退路径）。"""
     cfg = _cfg()
     start = cfg.index("location /api/ {")
     block = cfg[start:cfg.index("}", start) + 1]

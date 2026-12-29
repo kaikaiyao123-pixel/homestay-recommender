@@ -4834,6 +4834,25 @@
         "summary": "Get Tags"
       }
     },
+    "/api/token/refresh": {
+      "post": {
+        "description": "用仍有效的 JWT 滑动续期换取新 token，免重复登录（不触碰密码哈希校验）。\n\n仅接受 Authorization: Bearer <有效未过期 JWT>；过期、伪造、游客凭证或用户已停用\n一律 401，须重新登录。身份仍由服务端签名凭证决定，不接受请求体自报 client_id。",
+        "operationId": "refresh_token_api_token_refresh_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Refresh Token"
+      }
+    },
     "/api/visitor": {
       "get": {
         "description": "签发/复用服务端签名的游客凭证（HttpOnly Cookie）。\n\n前端首次加载调用一次，后续请求由浏览器自动携带 Cookie，\n客户端无法读取或伪造他人的 v_ 身份。",

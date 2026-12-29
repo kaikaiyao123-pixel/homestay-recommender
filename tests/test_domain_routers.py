@@ -28,7 +28,7 @@ def test_domain_routers_mounted_on_aggregate_app():
         assert f"app.include_router({name})" in src, f"未挂载: {name}"
     from app.main import app
     paths = set(app.openapi()["paths"])
-    assert len(paths) == 64, f"聚合 app 路径数应为 64，实际 {len(paths)}"
+    assert len(paths) == 65, f"聚合 app 路径数应为 65，实际 {len(paths)}"
 
 
 def test_contract_zero_drift():

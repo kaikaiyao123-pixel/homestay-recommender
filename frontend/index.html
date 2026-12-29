@@ -773,6 +773,31 @@ function authHeaders() {
   return token ? { 'Authorization': 'Bearer ' + token } : {};
 }
 
+// 滑动续期：读取 JWT 的 exp（不验签，仅判断剩余有效期），临近过期时静默换新 token，
+// 免去重复输入密码登录。仅在剩余 < 24h 时请求，避免每次打开页面都多一次调用。
+function tokenRemainingSeconds(token) {
+  try {
+    const part = String(token).split('.')[1];
+    const b64 = part.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = b64 + '='.repeat((4 - b64.length % 4) % 4);
+    const payload = JSON.parse(atob(padded));
+    return Math.max(0, Math.floor(Number(payload.exp) - Date.now() / 1000));
+  } catch (e) { return 0; }
+}
+
+async function refreshTokenIfNeeded() {
+  const token = getToken();
+  if (!token || tokenRemainingSeconds(token) > 86400) return;
+  // 401 由全局 fetch 包装统一清理 token 并跳登录页
+  const resp = await fetch('/api/token/refresh', { method: 'POST', headers: authHeaders() });
+  if (!resp.ok) return;
+  const data = await resp.json();
+  if (data && data.access_token) {
+    // 同一身份续期，只更新 token，不清空客服会话等用户状态
+    window.localStorage.setItem('homestay_token', data.access_token);
+  }
+}
+
 function updateAuthBar() {
   const loggedIn = !!getToken();
   document.getElementById('auth-status').textContent = loggedIn ? '已登录' : '未登录';
@@ -1897,6 +1922,7 @@ document.getElementById('view-switch').addEventListener('click', function (e) {
 async function bootstrap() {
   // 强制登录：未登录直接跳转登录页，登录成功后回跳本页
   if (!getToken()) { goLogin(); return; }
+  await refreshTokenIfNeeded();
   updateAuthBar();
   try {
     const me = await fetch('/api/me', { headers: authHeaders() });

@@ -340,7 +340,29 @@ offset 分页、响应字段（`username`、`listing_title`、`created_day`、`c
 订单列表与用户订单路由只调用一次合并扫描、合并扫描可同时关闭两类过期订单）。
 482/482 测试全绿，契约零漂移。
 
-## 十四、复跑方式
+## 十四、已修复：推荐排序缓存与登录 token 滑动续期
+
+优化建议中的后两条（此前已核查：多 worker 已配置、1.8s 基线已过期、登录为 PBKDF2 200k 轮安全成本未削弱）。
+
+**推荐结果进程内缓存**（`app/recommend_cache.py`）：
+- 只缓存 `recommend()` 的排序结果（静态 listing 字段 + 分数 / reasons / breakdown），
+  不缓存实时余量与封面——这两项在缓存命中后仍由 `_recommendations_with_rooms()` 逐次注入，
+  保证库存与封面实时准确；
+- 缓存键含 `preference / limit / semantic / client_id / feedback 指纹`，任一用户反馈变化即自动失效；
+- 线程安全有界 LRU（256 条）+ TTL（60s）兜底后台改房源最终一致；存取深拷贝防调用方污染。
+
+| 指标（`POST /api/recommend`，`semantic=True`） | 首次（miss） | 命中（hit） |
+|---|---|---|
+| 单次延迟（本地 TestClient） | 143.0ms（含首次 init_db） | 10.5–11.5ms |
+| `SemanticRanker().fit()` 调用次数 | 1 | 0（命中直接复用排序结果） |
+
+**登录 token 滑动续期**（`POST /api/token/refresh`）：
+- 用仍有效的 JWT 免密换取新 token，跳过 PBKDF2 200k 轮密码校验（避免重复登录的高安全成本）；
+- 仅接受 `Authorization: Bearer <有效未过期 JWT>`，过期 / 伪造 / 游客凭证 / 停用用户一律 401；
+- 网关 `/api/token` 分流到 `user_svc`；前端 `bootstrap()` 读取 JWT `exp`，剩余 < 24h 时静默续期。
+- 契约同步导出（65 paths），新增 17 项守护测试（含反向注入），519/519 全绿。
+
+## 十五、复跑方式
 
 ```bash
 python data/_bench.py --suite core  --dur 5 --conc 10,30,50
